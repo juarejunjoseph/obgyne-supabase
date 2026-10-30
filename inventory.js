@@ -221,9 +221,9 @@ function ensureRxCatalogInMedicineInventory() {
   if (changed || !existing.length) invWrite(INV_KEYS.library, nextRows);
 
   if (localStorage.getItem(versionKey) !== CATALOG_VERSION) {
-    nextRows.forEach(record => queueInventoryRecord('MedicationLibrary', Object.assign({}, record, { syncStatus: 'pending' })));
+    // Built-in catalog rows are reference data. Do not enqueue all catalog
+    // entries on startup; real inventory edits are queued by their own actions.
     localStorage.setItem(versionKey, CATALOG_VERSION);
-    setTimeout(() => { if (typeof autoUploadInventory === 'function') autoUploadInventory(); }, 500);
   }
   return nextRows;
 }
