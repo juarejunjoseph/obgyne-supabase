@@ -5,7 +5,8 @@ const SYNC_KEYS = {
   lastSync: 'obgyne_last_sync_v4',
   lastPull: 'obgyne_last_pull_v2',
   cloudRevision: 'obgyne_cloud_revision_v1',
-  lastCloudCheck: 'obgyne_last_cloud_check_v1'
+  lastCloudCheck: 'obgyne_last_cloud_check_v1',
+  activity: 'obgyne_sync_activity_v1'
 };
 
 const SYNC_VISUAL_STATE = { active: false, percent: 0, message: '', detail: '' };
@@ -50,6 +51,43 @@ function saveSyncQueue(queue) {
   localStorage.setItem(SYNC_KEYS.queue, JSON.stringify(Array.isArray(queue) ? queue : []));
 }
 
+function getSyncActivity() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(SYNC_KEYS.activity) || '[]');
+    return Array.isArray(rows) ? rows : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function syncRecordLabel(payload) {
+  const data = payload && payload.data ? payload.data : {};
+  if (payload && payload.type === 'patient') return data.name || data.id || 'Patient';
+  if (payload && payload.type === 'patient_delete') return data.name || data.id || 'Patient delete';
+  if (payload && payload.type === 'chart') return data.title || data.documentType || data.type || data.id || 'Clinical document';
+  if (payload && payload.type === 'chart_delete') return data.id || 'Clinical document delete';
+  if (payload && payload.type === 'appointment') return data.patientName || data.id || 'Appointment';
+  if (payload && payload.type === 'inventory_record') {
+    const record = data.record || {};
+    return record.genericName || record.medicineId || record.batchId || record.ledgerId || data.collection || 'Inventory record';
+  }
+  return data.id || (payload && payload.type) || 'Sync item';
+}
+
+function addSyncActivity(status, payload, message = '') {
+  const rows = getSyncActivity();
+  rows.unshift({
+    id: createId('SYNCLOG'),
+    at: new Date().toISOString(),
+    status,
+    type: payload && payload.type ? payload.type : 'sync',
+    action: payload && payload.action ? payload.action : '',
+    label: syncRecordLabel(payload),
+    message: String(message || '')
+  });
+  localStorage.setItem(SYNC_KEYS.activity, JSON.stringify(rows.slice(0, 100)));
+}
+
 function isLegacySystemMedicationQueueItem(item) {
   const payload = item && item.payload ? item.payload : {};
   if (payload.type !== 'inventory_record' || !payload.data) return false;
@@ -88,6 +126,7 @@ function addToSyncQueue(payload) {
     payload,
     createdAt: new Date().toISOString()
   });
+  addSyncActivity('pending', payload, 'Queued for Supabase sync.');
 
   saveSyncQueue(queue);
   updateQueueIndicators();
@@ -266,9 +305,11 @@ async function syncPendingRecords(showAlert = false) {
     try {
       await sendToSupabaseRecordSync(item.payload);
       markPayloadAsSynced(item.payload, syncedAt);
+      addSyncActivity('synced', item.payload, 'Synced successfully to Supabase.');
       sent += 1;
     } catch (error) {
       console.error('Supabase record upload failed:', error);
+      addSyncActivity('error', item.payload, error && error.message ? error.message : 'Unknown sync error.');
 
       // If the device lost its secure sync session, keep this and all later
       // records pending so nothing is silently dropped or reordered.
