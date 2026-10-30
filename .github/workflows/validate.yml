@@ -19,3 +19,4 @@ jobs:
       - run: node --check app.js
       - run: node --check storage.js
       - run: node --check sync.js
+      - run: node --check netlify/functions/import-backup.mjs
