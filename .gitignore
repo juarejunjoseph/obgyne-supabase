@@ -27,3 +27,6 @@ backups/
 Thumbs.db
 .vscode/
 .idea/
+
+# Clinic Local Hub runtime cache / queue - never commit
+local-hub-data/
