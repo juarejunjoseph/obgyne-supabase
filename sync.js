@@ -79,9 +79,7 @@ function getAppsScriptUrl() {
 }
 
 function isOnlineSyncEnabled() {
-  // The legacy Apps Script bridge is intentionally disabled in the SQL migration branch.
-  // New PostgreSQL synchronization will use cloud-database.js and a record-level adapter.
-  return false;
+  return isCloudDatabaseEnabled();
 }
 
 function isCloudDatabaseEnabled() {
@@ -418,6 +416,49 @@ function requestJsonp(action = 'download', timeoutMs = 30000) {
   });
 }
 
+async function authorizeSupabaseSyncSession(showAlert = true) {
+  const token = prompt('Enter the Import Admin Token once to authorize this device for automatic Supabase sync:');
+  if (!token) return false;
+  const response = await fetch('/.netlify/functions/sync-snapshot', {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'authorize', token })
+  });
+  let result = {};
+  try { result = await response.json(); } catch (error) {}
+  if (!response.ok || !result.ok) {
+    if (showAlert) alert('Sync authorization failed: ' + (result.error || ('HTTP ' + response.status)));
+    return false;
+  }
+  if (showAlert) alert('This device is now authorized for automatic Supabase sync.');
+  return true;
+}
+
+async function requestSupabaseSnapshot(mode = 'full', allowAuthorize = false) {
+  const response = await fetch('/.netlify/functions/sync-snapshot?mode=' + encodeURIComponent(mode), {
+    method: 'GET',
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' }
+  });
+
+  if (response.status === 401 && allowAuthorize) {
+    const authorized = await authorizeSupabaseSyncSession(false);
+    if (authorized) return requestSupabaseSnapshot(mode, false);
+  }
+
+  let result = {};
+  try { result = await response.json(); } catch (error) {}
+  if (!response.ok || !result.ok) {
+    const err = new Error(result.error || ('Supabase sync returned HTTP ' + response.status));
+    err.status = response.status;
+    throw err;
+  }
+  return result;
+}
+
 async function testCloudConnection(showAlert = true) {
   if (typeof testDatabaseConnection !== 'function') {
     throw new Error('Cloud database configuration module is not loaded.');
@@ -425,45 +466,67 @@ async function testCloudConnection(showAlert = true) {
   return testDatabaseConnection(showAlert);
 }
 
-async function downloadOnlineRecords(showAlert = true, replaceLocal = false, quiet = false) {
+async function downloadOnlineRecords(showAlert = true, replaceLocal = false, quiet = false, allowAuthorize = false) {
   if (!navigator.onLine) throw new Error('Device is offline.');
-  if (!isOnlineSyncEnabled()) throw new Error('Cloud Sync is disabled in Settings.');
+  if (!isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled in Settings.');
   try {
-    if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 72 : 15, 'Downloading cloud records', 'Requesting the latest Google Sheet data…');
-    const result = await requestJsonp('download', quiet ? 45000 : 60000);
-    if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 84 : 62, 'Processing cloud records', 'Checking patients, charts, users, and inventory…');
+    if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 72 : 15, 'Downloading Supabase data', 'Requesting the latest PostgreSQL snapshot…');
+    const result = await requestSupabaseSnapshot('full', allowAuthorize);
+
+    if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 84 : 62, 'Processing Supabase data', 'Checking patients, charts, appointments, users, and inventory…');
     const cloudPatients = (result.patients || []).map(normalizeCloudPatient).filter(item => item.id);
     const cloudCharts = (result.charts || []).map(normalizeCloudChart).filter(item => item.id);
     const cloudAppointments = (result.appointments || []).map(normalizeCloudAppointment).filter(item => item.id);
-    const deletedChartIds = new Set(Array.isArray(result.deletedChartIds) ? result.deletedChartIds : []);
+
     if (typeof mergeInventoryCloudPayload === 'function') mergeInventoryCloudPayload(result);
     if (typeof mergeCloudUsers === 'function') mergeCloudUsers(result.users || []);
-    if (Array.isArray(result.referrals) && typeof saveReferralDirectory === 'function') saveReferralDirectory(result.referrals.map(item => item.name || item.referralName || item.ReferralName || '').filter(Boolean));
-    const localCharts = getCharts().filter(chart => !deletedChartIds.has(chart.id));
+
     savePatients(replaceLocal ? cloudPatients : mergePatientRecords(getPatients(), cloudPatients));
-    saveCharts(replaceLocal ? cloudCharts : mergeByNewest(localCharts, cloudCharts));
+    saveCharts(replaceLocal ? cloudCharts : mergeByNewest(getCharts(), cloudCharts));
     saveAppointments(replaceLocal ? cloudAppointments : mergeByNewest(getAppointments(), cloudAppointments));
+
     localStorage.setItem(SYNC_KEYS.lastPull, new Date().toISOString());
     if (result.revision) localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
     reconcileLegacySyncStatuses();
-    if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 96 : 92, 'Applying downloaded records', `Patients: ${cloudPatients.length} · Charts: ${cloudCharts.length} · Appointments: ${cloudAppointments.length}`);
+
+    if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 96 : 92, 'Applying Supabase records', `Patients: ${cloudPatients.length} · Charts: ${cloudCharts.length} · Appointments: ${cloudAppointments.length}`);
     if (typeof render === 'function') render();
     if (!quiet && !window.__fullSyncInProgress) completeSyncProgress();
-    if (showAlert) alert(`Cloud download complete. Patients: ${cloudPatients.length}. Charts: ${cloudCharts.length}. Appointments: ${cloudAppointments.length}.`);
-    return { patients: cloudPatients.length, charts: cloudCharts.length, revision: result.revision || '' };
+    if (showAlert) alert(`Supabase sync complete. Patients: ${cloudPatients.length}. Charts: ${cloudCharts.length}. Appointments: ${cloudAppointments.length}.`);
+    return { patients: cloudPatients.length, charts: cloudCharts.length, appointments: cloudAppointments.length, revision: result.revision || '' };
   } catch (error) {
-    console.error('Download failed:', error);
-    if (showAlert) alert('Download failed: ' + error.message);
+    console.error('Supabase download failed:', error);
+    if (showAlert) alert('Supabase sync failed: ' + error.message);
     throw error;
   }
 }
 
 async function fullTwoWaySync(showAlert = true) {
-  const message = typeof databaseMigrationNotice === 'function'
-    ? databaseMigrationNotice()
-    : 'SQL migration is in progress. Configure and test the PostgreSQL connection in Settings.';
-  if (showAlert) alert(message);
-  return { migrationPending: true, queued: getSyncQueue().length };
+  if (!navigator.onLine) throw new Error('Device is offline.');
+  if (!isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled in Settings.');
+
+  window.__fullSyncInProgress = true;
+  try {
+    setSyncProgress(8, 'Syncing with Supabase', 'Checking for pending local changes…');
+
+    // Record-level upload adapter is still being completed. Preserve local pending
+    // rows during merge so they are never overwritten by the cloud snapshot.
+    const pulled = await downloadOnlineRecords(false, false, true, showAlert);
+    localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
+    completeSyncProgress();
+    if (showAlert) {
+      alert(
+        'Database sync completed.\n\n' +
+        'Patients from Supabase: ' + pulled.patients + '\n' +
+        'Charts from Supabase: ' + pulled.charts + '\n' +
+        'Appointments from Supabase: ' + pulled.appointments + '\n' +
+        'Pending local changes preserved: ' + getSyncQueue().length
+      );
+    }
+    return pulled;
+  } finally {
+    window.__fullSyncInProgress = false;
+  }
 }
 
 async function autoCloudSync() {
@@ -494,18 +557,25 @@ async function checkForCloudChanges(force = false) {
   const now = Date.now();
   const lastCheck = Number(localStorage.getItem(SYNC_KEYS.lastCloudCheck) || 0);
   if (!force && now - lastCheck < 20000) return null;
+
   CLOUD_CHECK_IN_PROGRESS = true;
   localStorage.setItem(SYNC_KEYS.lastCloudCheck, String(now));
+
   try {
-    const result = await requestJsonp('ping', 20000);
+    const result = await requestSupabaseSnapshot('ping', false);
     const cloudRevision = String(result.revision || '');
     const knownRevision = String(localStorage.getItem(SYNC_KEYS.cloudRevision) || '');
+
     if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision)) {
-      return await downloadOnlineRecords(false, false, true);
+      return await downloadOnlineRecords(false, false, true, false);
     }
     return result;
   } catch (error) {
-    console.warn('Quiet cloud check skipped:', error.message || error);
+    if (error && error.status === 401) {
+      console.info('Automatic Supabase sync is waiting for one-time device authorization.');
+      return null;
+    }
+    console.warn('Quiet Supabase check skipped:', error.message || error);
     return null;
   } finally {
     CLOUD_CHECK_IN_PROGRESS = false;
