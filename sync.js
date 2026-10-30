@@ -275,6 +275,149 @@ async function syncPendingRecords(showAlert = false) {
   return { sent, remaining: remaining.length };
 }
 
+async function authorizeSupabaseSyncSession(showAlert = true, tokenOverride = '') {
+  const token = String(tokenOverride || '').trim();
+  if (!token) {
+    if (showAlert) alert('Enter the Sync Authorization Token in Profile / Settings → Database & Sync.');
+    return false;
+  }
+
+  const response = await fetch('/.netlify/functions/sync-snapshot', {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'authorize', token })
+  });
+
+  let result = {};
+  try { result = await response.json(); } catch (error) {}
+
+  if (!response.ok || !result.ok) {
+    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
+    if (showAlert) alert('Sync authorization failed: ' + (result.error || ('HTTP ' + response.status)));
+    return false;
+  }
+
+  // Verify the secure HttpOnly cookie was retained.
+  const verify = await fetch('/.netlify/functions/sync-snapshot?mode=ping&_=auth', {
+    method: 'GET',
+    cache: 'no-store',
+    credentials: 'include',
+    headers: { Accept: 'application/json' }
+  });
+
+  if (!verify.ok) {
+    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
+    if (showAlert) alert('Authorization was accepted, but this browser did not retain the secure sync session.');
+    return false;
+  }
+
+  localStorage.setItem('obgyne_supabase_sync_authorized_v1', new Date().toISOString());
+  if (showAlert) alert('This device is now authorized for automatic Supabase sync.');
+  return true;
+}
+
+async function authorizeSupabaseSyncFromSettings() {
+  const tokenInput = document.getElementById('set_syncAuthorizationToken');
+  const passwordInput = document.getElementById('set_syncAuthorizationPassword');
+  const status = document.getElementById('syncAuthorizationStatus');
+  const token = tokenInput ? tokenInput.value.trim() : '';
+  const password = passwordInput ? passwordInput.value : '';
+
+  const setStatus = (message, type = '') => {
+    if (!status) return;
+    status.textContent = message;
+    status.className = type === 'error' ? 'status-bad' : type === 'success' ? 'status-ok' : 'help-text';
+  };
+
+  if (!token) {
+    setStatus('Enter the clinic Sync Authorization Token.', 'error');
+    alert('Authorization failed: Sync Authorization Token is required.');
+    return;
+  }
+
+  if (!password) {
+    setStatus('Enter your current user password.', 'error');
+    alert('Authorization failed: Current user password is required.');
+    return;
+  }
+
+  if (typeof verifyCurrentUserPassword !== 'function') {
+    setStatus('User password verification is unavailable.', 'error');
+    alert('Authorization failed: User password verification is unavailable.');
+    return;
+  }
+
+  const passwordOk = await verifyCurrentUserPassword(password);
+  if (!passwordOk) {
+    if (passwordInput) {
+      passwordInput.value = '';
+      passwordInput.focus();
+    }
+    setStatus('Incorrect user password. Device was not authorized.', 'error');
+    alert('Authorization failed: Incorrect user password.');
+    return;
+  }
+
+  setStatus('Verifying clinic token and authorizing this device…');
+
+  try {
+    const ok = await authorizeSupabaseSyncSession(false, token);
+
+    if (!ok) {
+      if (tokenInput) {
+        tokenInput.value = '';
+        tokenInput.focus();
+      }
+      if (passwordInput) passwordInput.value = '';
+      setStatus('Authorization failed. Check the clinic token and try again.', 'error');
+      alert('Authorization failed: The clinic Sync Authorization Token was not accepted.');
+      return;
+    }
+
+    if (tokenInput) tokenInput.value = '';
+    if (passwordInput) passwordInput.value = '';
+
+    setStatus('Authorized. Automatic Supabase sync is enabled on this browser.', 'success');
+    alert('Device authorized successfully. Automatic Supabase sync is now enabled on this browser.');
+
+    setTimeout(() => {
+      if (typeof fullTwoWaySync === 'function') {
+        fullTwoWaySync(false).catch(error => {
+          console.warn('Initial sync after authorization failed:', error);
+          setStatus('Authorized, but the first sync failed: ' + (error.message || 'Unknown error'), 'error');
+          alert('Device authorization succeeded, but the first Supabase sync failed: ' + (error.message || 'Unknown error'));
+        });
+      }
+    }, 250);
+  } catch (error) {
+    if (passwordInput) passwordInput.value = '';
+    setStatus('Authorization error: ' + (error.message || 'Unknown error'), 'error');
+    alert('Authorization error: ' + (error.message || 'Unknown error'));
+  }
+}
+
+async function requestSupabaseSnapshot(mode = 'full', allowAuthorize = false) {
+  const response = await fetch('/.netlify/functions/sync-snapshot?mode=' + encodeURIComponent(mode), {
+    method: 'GET',
+    cache: 'no-store',
+    credentials: 'include',
+    headers: { Accept: 'application/json' }
+  });
+
+  let result = {};
+  try { result = await response.json(); } catch (error) {}
+
+  if (!response.ok || !result.ok) {
+    const err = new Error(result.error || ('Supabase sync returned HTTP ' + response.status));
+    err.status = response.status;
+    throw err;
+  }
+
+  return result;
+}
+
 async function testCloudConnection(showAlert = true) {
   if (typeof testDatabaseConnection !== 'function') {
     throw new Error('Cloud database configuration module is not loaded.');
