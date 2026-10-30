@@ -477,8 +477,41 @@ export async function handler(event) {
     counts.visits = await upsertInChunks(supabase, 'visits', data.visits);
     counts.clinical_documents = await upsertInChunks(supabase, 'clinical_documents', data.clinicalDocuments);
     counts.appointments = await upsertInChunks(supabase, 'appointments', data.appointments);
-    counts.medications = await upsertInChunks(supabase, 'medications', data.medications);
-    counts.medicine_batches = await upsertInChunks(supabase, 'medicine_batches', data.medicineBatches);
+    try {
+      counts.medications = await upsertInChunks(supabase, 'medications', data.medications);
+    } catch (error) {
+      const message = String(error && error.message ? error.message : error);
+      if (/Could not find the '(source_rx_catalog_id|default_frequency|default_duration|updated_by)' column/i.test(message)) {
+        const legacyMedications = data.medications.map(row => {
+          const copy = { ...row };
+          delete copy.source_rx_catalog_id;
+          delete copy.default_frequency;
+          delete copy.default_duration;
+          delete copy.updated_by;
+          return copy;
+        });
+        counts.medications = await upsertInChunks(supabase, 'medications', legacyMedications);
+      } else {
+        throw error;
+      }
+    }
+
+    try {
+      counts.medicine_batches = await upsertInChunks(supabase, 'medicine_batches', data.medicineBatches);
+    } catch (error) {
+      const message = String(error && error.message ? error.message : error);
+      if (/Could not find the '(package_quantity|units_per_package)' column/i.test(message)) {
+        const legacyBatches = data.medicineBatches.map(row => {
+          const copy = { ...row };
+          delete copy.package_quantity;
+          delete copy.units_per_package;
+          return copy;
+        });
+        counts.medicine_batches = await upsertInChunks(supabase, 'medicine_batches', legacyBatches);
+      } else {
+        throw error;
+      }
+    }
     counts.physical_count_sessions = await upsertInChunks(supabase, 'physical_count_sessions', data.countSessions);
     counts.physical_count_items = await upsertInChunks(supabase, 'physical_count_items', data.physicalCountItems, 'count_session_id,medicine_id');
     counts.inventory_adjustments = await upsertInChunks(supabase, 'inventory_adjustments', data.inventoryAdjustments);
