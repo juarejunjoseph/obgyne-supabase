@@ -175,6 +175,10 @@ function markPayloadAsSynced(payload, syncedAt = new Date().toISOString()) {
 }
 
 async function syncPendingRecords(showAlert = false) {
+  if (isCloudDatabaseEnabled()) {
+    if (showAlert) alert('Pending local changes are preserved. The PostgreSQL record-level upload adapter is not enabled yet.');
+    return { sent: 0, remaining: getSyncQueue().length, migrationPending: true };
+  }
   if (!navigator.onLine) {
     if (showAlert) alert('Device is offline. Records remain safely queued on this device.');
     return { sent: 0, remaining: getSyncQueue().length };
@@ -532,9 +536,12 @@ async function fullTwoWaySync(showAlert = true) {
 async function autoCloudSync() {
   if (!navigator.onLine || !isOnlineSyncEnabled() || window.__fullSyncInProgress) return;
   try {
-    await syncPendingRecords(false);
+    // During the PostgreSQL migration, never route queued writes through the
+    // retired Apps Script transport. Keep pending edits local and refresh
+    // safely from Supabase; the record-level SQL writer is the next phase.
+    await checkForCloudChanges(false);
   } catch (error) {
-    console.warn('Background upload skipped:', error);
+    console.warn('Background Supabase refresh skipped:', error);
   }
 }
 
