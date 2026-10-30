@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.18';
+const APP_VERSION = '27.0.0-alpha.19';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
