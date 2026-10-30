@@ -41,10 +41,20 @@ $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
-Write-Host '[5/6] Starting Local Hub now...'
+Write-Host '[5/7] Creating desktop shortcut for the Secretary control console...'
+$desktop = [Environment]::GetFolderPath('Desktop')
+$shortcutPath = Join-Path $desktop 'OB-Gyne Local Hub Control.lnk'
+$targetCmd = Join-Path $RepoRoot 'scripts\windows\Secretary-LocalHub-Control.cmd'
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut($shortcutPath)
+$shortcut.TargetPath = $targetCmd
+$shortcut.WorkingDirectory = $RepoRoot
+$shortcut.Description = 'OB-Gyne Clinic Local Hub Control'
+$shortcut.Save()
+Write-Host '[6/7] Starting Local Hub now...'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $startScript
 Start-Sleep -Seconds 2
-Write-Host '[6/6] Testing Local Hub...'
+Write-Host '[7/7] Testing Local Hub...'
 try {
   $health = Invoke-RestMethod -Uri 'http://localhost:8787/health' -TimeoutSec 5
   Write-Host 'Local Hub is RUNNING.' -ForegroundColor Green
