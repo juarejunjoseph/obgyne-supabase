@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.16';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.17';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -709,6 +709,41 @@ async function autoCloudSync() {
 
 let CLOUD_WATCH_TIMER = null;
 let CLOUD_CHECK_IN_PROGRESS = false;
+let LOCAL_HUB_EVENT_SOURCE = null;
+let LOCAL_HUB_EVENT_REFRESH_TIMER = null;
+
+function isRunningFromLocalHub() {
+  return window.location.port === '8787';
+}
+
+function startLocalHubEventStream() {
+  if (!isRunningFromLocalHub() || typeof EventSource === 'undefined') return;
+  if (LOCAL_HUB_EVENT_SOURCE) {
+    try { LOCAL_HUB_EVENT_SOURCE.close(); } catch (error) {}
+  }
+
+  try {
+    const source = new EventSource('/local-hub/events');
+    LOCAL_HUB_EVENT_SOURCE = source;
+
+    source.addEventListener('change', () => {
+      clearTimeout(LOCAL_HUB_EVENT_REFRESH_TIMER);
+      LOCAL_HUB_EVENT_REFRESH_TIMER = setTimeout(async () => {
+        try {
+          await downloadOnlineRecords(false, false, true, false);
+        } catch (error) {
+          console.warn('Local Hub instant refresh skipped:', error.message || error);
+        }
+      }, 120);
+    });
+
+    source.onerror = () => {
+      // EventSource reconnects automatically. Polling remains as fallback.
+    };
+  } catch (error) {
+    console.warn('Local Hub event stream unavailable:', error.message || error);
+  }
+}
 
 function canRunQuietCloudPull() {
   if (!navigator.onLine || !isOnlineSyncEnabled() || window.__fullSyncInProgress || CLOUD_CHECK_IN_PROGRESS) return false;
@@ -724,7 +759,8 @@ async function checkForCloudChanges(force = false) {
   if (!canRunQuietCloudPull()) return null;
   const now = Date.now();
   const lastCheck = Number(localStorage.getItem(SYNC_KEYS.lastCloudCheck) || 0);
-  if (!force && now - lastCheck < 20000) return null;
+  const minimumInterval = isRunningFromLocalHub() ? 1500 : 20000;
+  if (!force && now - lastCheck < minimumInterval) return null;
 
   CLOUD_CHECK_IN_PROGRESS = true;
   localStorage.setItem(SYNC_KEYS.lastCloudCheck, String(now));
@@ -752,8 +788,15 @@ async function checkForCloudChanges(force = false) {
 
 function startCloudChangeWatcher() {
   if (CLOUD_WATCH_TIMER) clearInterval(CLOUD_WATCH_TIMER);
-  CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 30000);
-  setTimeout(() => checkForCloudChanges(true), 1200);
+
+  if (isRunningFromLocalHub()) {
+    startLocalHubEventStream();
+    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 3000);
+    setTimeout(() => checkForCloudChanges(true), 500);
+  } else {
+    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 30000);
+    setTimeout(() => checkForCloudChanges(true), 1200);
+  }
 }
 
 /*
