@@ -1,0 +1,308 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+const DATA_DIR = path.resolve(ROOT, 'local-hub-data');
+const SNAPSHOT_FILE = path.join(DATA_DIR, 'snapshot.json');
+const QUEUE_FILE = path.join(DATA_DIR, 'queue.json');
+
+const PORT = Number(process.env.LOCAL_HUB_PORT || 8787);
+const HOST = process.env.LOCAL_HUB_HOST || '0.0.0.0';
+const NETLIFY_ORIGIN = String(process.env.NETLIFY_ORIGIN || 'https://obgyne-patient-portalv2.netlify.app').replace(/\/+$/, '');
+const IMPORT_ADMIN_TOKEN = String(process.env.IMPORT_ADMIN_TOKEN || '').trim();
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const readJson = (file, fallback) => {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+};
+const writeJson = (file, value) => {
+  const temp = file + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2));
+  fs.renameSync(temp, file);
+};
+
+let snapshot = readJson(SNAPSHOT_FILE, {
+  ok: true,
+  revision: '',
+  patients: [],
+  charts: [],
+  appointments: [],
+  users: [],
+  inventory: {}
+});
+let queue = readJson(QUEUE_FILE, []);
+let cloudCookie = '';
+let lastCloudOkAt = '';
+let lastCloudError = '';
+let flushing = false;
+
+const sha256 = value => crypto.createHash('sha256').update(String(value || '')).digest('hex');
+const localSessionValue = IMPORT_ADMIN_TOKEN ? sha256(IMPORT_ADMIN_TOKEN) : '';
+
+function saveSnapshot() { writeJson(SNAPSHOT_FILE, snapshot); }
+function saveQueue() { writeJson(QUEUE_FILE, queue); }
+
+function parseCookies(header='') {
+  const out = {};
+  for (const part of String(header).split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    out[decodeURIComponent(part.slice(0, idx).trim())] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+function authorized(req) {
+  if (!IMPORT_ADMIN_TOKEN) return true;
+  return parseCookies(req.headers.cookie || '').obgyne_local_sync_session === localSessionValue;
+}
+
+function json(res, status, body, headers={}) {
+  res.writeHead(status, { 'content-type':'application/json; charset=utf-8', 'cache-control':'no-store', ...headers });
+  res.end(JSON.stringify(body));
+}
+
+async function readBody(req) {
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  return raw;
+}
+
+function upsertById(rows, record) {
+  const list = Array.isArray(rows) ? rows.slice() : [];
+  const idx = list.findIndex(x => x && x.id === record.id);
+  if (idx >= 0) list[idx] = { ...list[idx], ...record };
+  else list.push(record);
+  return list;
+}
+
+function applyPayloadToSnapshot(payload) {
+  if (!payload || !payload.type || !payload.data) return;
+  const data = payload.data;
+
+  if (payload.type === 'patient' && payload.action === 'save') {
+    snapshot.patients = upsertById(snapshot.patients, { ...data, syncStatus:'synced', syncedAt:new Date().toISOString() });
+  }
+
+  if (payload.type === 'patient_delete' && payload.action === 'delete') {
+    snapshot.patients = (snapshot.patients || []).filter(x => x.id !== data.id);
+    snapshot.charts = (snapshot.charts || []).filter(x => x.patientId !== data.id);
+    snapshot.appointments = (snapshot.appointments || []).filter(x => x.patientId !== data.id);
+  }
+
+  if (payload.type === 'chart' && payload.action === 'save') {
+    snapshot.charts = upsertById(snapshot.charts, { ...data, syncStatus:'synced', syncedAt:new Date().toISOString() });
+  }
+
+  if (payload.type === 'chart_delete' && payload.action === 'delete') {
+    snapshot.charts = (snapshot.charts || []).filter(x => x.id !== data.id);
+  }
+
+  if (payload.type === 'appointment' && payload.action === 'save') {
+    snapshot.appointments = upsertById(snapshot.appointments, { ...data, syncStatus:'synced', syncedAt:new Date().toISOString() });
+  }
+
+  snapshot.revision = new Date().toISOString();
+  saveSnapshot();
+}
+
+async function ensureCloudSession() {
+  if (cloudCookie) return;
+  if (!IMPORT_ADMIN_TOKEN) throw new Error('IMPORT_ADMIN_TOKEN is not configured on the Local Hub.');
+
+  const response = await fetch(NETLIFY_ORIGIN + '/.netlify/functions/sync-snapshot', {
+    method:'POST',
+    headers:{ 'content-type':'application/json' },
+    body:JSON.stringify({ action:'authorize', token:IMPORT_ADMIN_TOKEN })
+  });
+
+  if (!response.ok) throw new Error('Cloud authorization failed with HTTP ' + response.status);
+  const setCookie = response.headers.get('set-cookie') || '';
+  const match = setCookie.match(/obgyne_sync_session=[^;]+/);
+  if (!match) throw new Error('Cloud authorization did not return a sync session cookie.');
+  cloudCookie = match[0];
+}
+
+async function cloudFetch(functionPath, options={}) {
+  await ensureCloudSession();
+  let response = await fetch(NETLIFY_ORIGIN + functionPath, {
+    ...options,
+    headers:{ ...(options.headers || {}), Cookie:cloudCookie }
+  });
+  if (response.status === 401) {
+    cloudCookie = '';
+    await ensureCloudSession();
+    response = await fetch(NETLIFY_ORIGIN + functionPath, {
+      ...options,
+      headers:{ ...(options.headers || {}), Cookie:cloudCookie }
+    });
+  }
+  return response;
+}
+
+async function refreshSnapshot() {
+  try {
+    const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=full', {
+      method:'GET',
+      headers:{ Accept:'application/json' }
+    });
+    const body = await response.json();
+    if (!response.ok || !body.ok) throw new Error(body.error || 'Cloud snapshot failed.');
+    snapshot = body;
+    snapshot.ok = true;
+    saveSnapshot();
+    lastCloudOkAt = new Date().toISOString();
+    lastCloudError = '';
+    return true;
+  } catch (error) {
+    lastCloudError = error.message || String(error);
+    return false;
+  }
+}
+
+async function flushQueue() {
+  if (flushing || !queue.length) return;
+  flushing = true;
+  try {
+    const remaining = [];
+    for (const item of queue) {
+      try {
+        const response = await cloudFetch('/.netlify/functions/sync-record', {
+          method:'POST',
+          headers:{ 'content-type':'application/json', Accept:'application/json' },
+          body:JSON.stringify(item.payload)
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok || !body.ok) throw new Error(body.error || 'HTTP ' + response.status);
+      } catch (error) {
+        item.lastError = error.message || String(error);
+        item.lastTriedAt = new Date().toISOString();
+        remaining.push(item);
+      }
+    }
+    queue = remaining;
+    saveQueue();
+    if (!queue.length) await refreshSnapshot();
+  } finally {
+    flushing = false;
+  }
+}
+
+function safeStaticPath(urlPath) {
+  let requested = decodeURIComponent(urlPath.split('?')[0] || '/');
+  if (requested === '/') requested = '/index.html';
+  const target = path.resolve(ROOT, '.' + requested);
+  if (!target.startsWith(ROOT)) return null;
+  if (target.includes(path.sep + '.git' + path.sep) || target.includes(path.sep + 'node_modules' + path.sep) || target.includes(path.sep + 'local-hub-data' + path.sep)) return null;
+  return target;
+}
+
+const mime = {
+  '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.mjs':'text/javascript; charset=utf-8',
+  '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8', '.png':'image/png',
+  '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.svg':'image/svg+xml', '.ico':'image/x-icon',
+  '.webmanifest':'application/manifest+json'
+};
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+
+    if (url.pathname === '/health') {
+      return json(res, 200, {
+        ok:true,
+        service:'OB-Gyne Clinic Local Hub',
+        version:'27.0.0-alpha.13',
+        mode:'clinic-lan',
+        queue:queue.length,
+        cachedPatients:(snapshot.patients || []).length,
+        cachedCharts:(snapshot.charts || []).length,
+        lastCloudOkAt,
+        lastCloudError
+      });
+    }
+
+    if (url.pathname === '/.netlify/functions/sync-snapshot' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      if (body.action !== 'authorize') return json(res, 400, { ok:false, error:'Invalid sync action.' });
+      if (IMPORT_ADMIN_TOKEN && String(body.token || '').trim() !== IMPORT_ADMIN_TOKEN) {
+        return json(res, 401, { ok:false, error:'Invalid sync authorization token.' });
+      }
+      return json(res, 200, { ok:true, authorized:true, localHub:true }, {
+        'Set-Cookie':'obgyne_local_sync_session=' + localSessionValue + '; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict'
+      });
+    }
+
+    if (url.pathname === '/.netlify/functions/sync-snapshot' && req.method === 'GET') {
+      if (!authorized(req)) return json(res, 401, { ok:false, error:'Sync authorization required.' });
+      const mode = url.searchParams.get('mode') || 'full';
+      if (mode === 'ping') {
+        refreshSnapshot().catch(() => {});
+        return json(res, 200, { ok:true, revision:snapshot.revision || '', patientCount:(snapshot.patients || []).length, localHub:true, queue:queue.length });
+      }
+      const cloudOk = await refreshSnapshot();
+      return json(res, 200, { ...snapshot, ok:true, localHub:true, offlineCache:!cloudOk, localQueue:queue.length });
+    }
+
+    if (url.pathname === '/.netlify/functions/sync-record' && req.method === 'POST') {
+      if (!authorized(req)) return json(res, 401, { ok:false, error:'Sync authorization required.' });
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      applyPayloadToSnapshot(payload);
+
+      try {
+        const response = await cloudFetch('/.netlify/functions/sync-record', {
+          method:'POST',
+          headers:{ 'content-type':'application/json', Accept:'application/json' },
+          body:JSON.stringify(payload)
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok || !body.ok) throw new Error(body.error || 'HTTP ' + response.status);
+        return json(res, 200, { ...body, localHub:true, queuedLocal:false });
+      } catch (error) {
+        queue.push({ id:crypto.randomUUID(), payload, createdAt:new Date().toISOString(), lastError:error.message || String(error) });
+        saveQueue();
+        return json(res, 200, { ok:true, localHub:true, queuedLocal:true, message:'Saved to clinic Local Hub and queued for Supabase.' });
+      }
+    }
+
+    if (url.pathname === '/local-hub/status') {
+      if (!authorized(req)) return json(res, 401, { ok:false, error:'Sync authorization required.' });
+      return json(res, 200, { ok:true, queue:queue.length, lastCloudOkAt, lastCloudError, patients:(snapshot.patients || []).length, charts:(snapshot.charts || []).length });
+    }
+
+    const file = safeStaticPath(url.pathname);
+    if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.writeHead(404, { 'content-type':'text/plain; charset=utf-8' });
+      return res.end('Not found');
+    }
+    res.writeHead(200, {
+      'content-type':mime[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      'cache-control':path.basename(file)==='index.html' ? 'no-store' : 'no-cache'
+    });
+    fs.createReadStream(file).pipe(res);
+  } catch (error) {
+    json(res, 500, { ok:false, error:error.message || String(error) });
+  }
+});
+
+server.listen(PORT, HOST, async () => {
+  console.log('');
+  console.log('OB-Gyne Clinic Local Hub');
+  console.log('Listening on http://' + HOST + ':' + PORT);
+  console.log('Open from this computer: http://localhost:' + PORT);
+  console.log('Other clinic devices: use this computer\'s LAN IP, e.g. http://192.168.1.20:' + PORT);
+  console.log('');
+  await refreshSnapshot();
+  await flushQueue();
+});
+
+setInterval(() => {
+  flushQueue().catch(() => {});
+  refreshSnapshot().catch(() => {});
+}, 15000);
