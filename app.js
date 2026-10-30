@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.4';
+const APP_VERSION = '27.0.0-alpha.5';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -2516,6 +2516,14 @@ async function syncDatabaseNow() {
   }
 
   try {
+    if (!localStorage.getItem('obgyne_supabase_sync_authorized_v1')) {
+      if (typeof authorizeSupabaseSyncSession !== 'function') {
+        return alert('Supabase sync authorization is unavailable. Refresh the portal and try again.');
+      }
+      const authorized = await authorizeSupabaseSyncSession(true);
+      if (!authorized) return;
+    }
+
     await fullTwoWaySync(true);
     render();
   } catch (error) {
