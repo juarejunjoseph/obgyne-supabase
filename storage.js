@@ -7,8 +7,6 @@ const DB_KEYS = {
 };
 
 const DEFAULT_SETTINGS = {
-  username: 'admin',
-  password: 'clinic2026',
   doctorName: 'RUPHIL MAY A. DUEÑAS, MD, FPOGS',
   doctorTitle: 'Obstetrician-Gynecologist',
   qualification: 'Fellow, Philippine Obstetrical and Gynecological Society',
@@ -52,11 +50,10 @@ function writeLocal(key, value) {
 
 function getSettings() {
   const merged = Object.assign({}, DEFAULT_SETTINGS, readLocal(DB_KEYS.settings, {}));
-  const username = String(merged.username || '').trim().toLowerCase();
   const clean = (value) => {
     const v = String(value || '').trim();
     if (!v) return '__________';
-    if (v.toLowerCase() === 'admin' || (username && v.toLowerCase() === username) || v.toLowerCase() === 'clinic2026') {
+    if (v.toLowerCase() === 'admin' || v.toLowerCase() === 'clinic2026') {
       return '__________';
     }
     return v;
