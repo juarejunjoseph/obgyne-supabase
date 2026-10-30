@@ -361,15 +361,25 @@ alter table public.inventory_transactions enable row level security;
 alter table public.audit_events enable row level security;
 alter table public.clinic_settings enable row level security;
 
--- Realtime publication. If a table is already present in the publication,
--- Supabase/PostgreSQL may report that it already exists; that is harmless
--- during manual setup and the duplicate statement can be skipped.
-alter publication supabase_realtime add table public.patients;
-alter publication supabase_realtime add table public.visits;
-alter publication supabase_realtime add table public.clinical_documents;
-alter publication supabase_realtime add table public.appointments;
-alter publication supabase_realtime add table public.medications;
-alter publication supabase_realtime add table public.medicine_batches;
-alter publication supabase_realtime add table public.physical_count_sessions;
-alter publication supabase_realtime add table public.physical_count_items;
-alter publication supabase_realtime add table public.inventory_transactions;
+-- Realtime publication. Add each table only when it is not already published.
+do $$
+declare
+  table_name text;
+begin
+  foreach table_name in array array[
+    'patients','visits','clinical_documents','appointments','medications',
+    'medicine_batches','physical_count_sessions','physical_count_items',
+    'inventory_transactions'
+  ]
+  loop
+    if not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = table_name
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', table_name);
+    end if;
+  end loop;
+end $$;
