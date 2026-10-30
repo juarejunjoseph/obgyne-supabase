@@ -315,6 +315,9 @@ async function login() {
     state.currentUser = getCurrentUser();
     render();
     setTimeout(showDailyNotificationSummary, 350);
+    setTimeout(() => {
+      if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
+    }, 900);
   } finally {
     if (button && !state.loggedIn) { button.disabled = false; button.textContent = 'Login'; }
   }
@@ -2477,7 +2480,7 @@ function openSystemMenu() {
         </div>
         <div class="modal-body system-menu-list">
           <button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
-            <span class="system-menu-icon">⇄</span><span><b>Sync Database</b><small>Upload local changes and refresh data from Supabase</small></span>
+            <span class="system-menu-icon">⇄</span><span><b>Sync Database</b><small>Refresh this device from Supabase and preserve pending local changes</small></span>
           </button>
           ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); goView('settings')">
             <span class="system-menu-icon">⚙</span><span><b>Profile / Settings</b><small>User accounts, cloud connection, doctor and print information</small></span>
@@ -2502,8 +2505,8 @@ function openSystemMenu() {
 }
 
 async function syncDatabaseNow() {
-  if (typeof testDatabaseConnection !== 'function') {
-    return alert('Supabase connection tools are unavailable. Refresh the portal and try again.');
+  if (typeof fullTwoWaySync !== 'function') {
+    return alert('Supabase sync is unavailable. Refresh the portal and try again.');
   }
 
   const config = typeof getDatabaseConfig === 'function' ? getDatabaseConfig() : null;
@@ -2512,32 +2515,8 @@ async function syncDatabaseNow() {
   }
 
   try {
-    setSyncProgress(5, 'Checking Supabase', 'Verifying the cloud database connection…');
-    await testDatabaseConnection(false);
-
-    const queue = typeof getSyncQueue === 'function' ? getSyncQueue() : [];
-    if (queue.length && typeof syncPendingRecords === 'function' && typeof isOnlineSyncEnabled === 'function' && isOnlineSyncEnabled()) {
-      setSyncProgress(25, 'Uploading changes', 'Sending pending local changes to Supabase…');
-      await syncPendingRecords(false);
-    }
-
-    setSyncProgress(65, 'Refreshing database', 'Checking for the latest Supabase data…');
-
-    if (typeof checkForCloudChanges === 'function') {
-      await checkForCloudChanges(true);
-    }
-
-    localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
-    completeSyncProgress();
+    await fullTwoWaySync(true);
     render();
-
-    const remaining = typeof getSyncQueue === 'function' ? getSyncQueue().length : 0;
-    alert(
-      'Database sync completed.\n\n' +
-      'Supabase connection: OK\n' +
-      'Pending local changes: ' + remaining + '\n\n' +
-      'Note: record-by-record PostgreSQL sync is still being completed for all modules; the initial database import remains available under Settings and Tools.'
-    );
   } catch (error) {
     failSyncProgress();
     console.error('Database sync failed:', error);
@@ -3195,6 +3174,9 @@ initializeUserAccounts().then(function(){
   state.currentUser = getCurrentUser();
   if (state.loggedIn && !state.currentUser) state.loggedIn = false;
   render();
+  if (state.loggedIn && typeof startCloudChangeWatcher === 'function') {
+    startCloudChangeWatcher();
+  }
 }).catch(function(error){ console.error(error); render(); });
 
 const USER_PERMISSION_OPTIONS = [
