@@ -110,7 +110,8 @@ async function authenticateUser(username, password) {
   user.updatedAt = user.updatedAt || user.lastLogin;
   saveUsers(users);
   setCurrentUser(user);
-  addUserToSyncQueue(user, 'login_update');
+  // Login timestamps are local session metadata only. Do not send them through
+  // the operational Supabase sync queue.
   return user;
 }
 
