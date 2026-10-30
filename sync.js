@@ -174,22 +174,40 @@ function markPayloadAsSynced(payload, syncedAt = new Date().toISOString()) {
   }
 }
 
-async function syncPendingRecords(showAlert = false) {
-  if (isCloudDatabaseEnabled()) {
-    if (showAlert) alert('Pending local changes are preserved. The PostgreSQL record-level upload adapter is not enabled yet.');
-    return { sent: 0, remaining: getSyncQueue().length, migrationPending: true };
+async function sendToSupabaseRecordSync(payload) {
+  const response = await fetch('/.netlify/functions/sync-record', {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+
+  let result = {};
+  try { result = await response.json(); } catch (error) {}
+
+  if (!response.ok || !result.ok) {
+    const err = new Error(result.error || ('Record sync returned HTTP ' + response.status));
+    err.status = response.status;
+    throw err;
   }
+
+  return result;
+}
+
+async function syncPendingRecords(showAlert = false) {
   if (!navigator.onLine) {
     if (showAlert) alert('Device is offline. Records remain safely queued on this device.');
     return { sent: 0, remaining: getSyncQueue().length };
   }
 
   if (!isOnlineSyncEnabled()) {
-    if (showAlert) alert('Cloud Sync is disabled in Settings.');
+    if (showAlert) alert('Cloud Database is disabled in Settings.');
     return { sent: 0, remaining: getSyncQueue().length };
   }
-
-  validateAppsScriptUrl(getAppsScriptUrl());
 
   const queue = getSyncQueue();
   if (!queue.length) {
@@ -201,21 +219,40 @@ async function syncPendingRecords(showAlert = false) {
   let sent = 0;
   const totalItems = queue.length;
   const standaloneUpload = !window.__fullSyncInProgress;
-  if (standaloneUpload) setSyncProgress(5, 'Syncing queued records', `Preparing ${totalItems} record${totalItems === 1 ? '' : 's'} for upload…`);
+
+  if (standaloneUpload) {
+    setSyncProgress(5, 'Syncing queued records', `Preparing ${totalItems} record${totalItems === 1 ? '' : 's'} for Supabase…`);
+  }
+
   const syncedAt = new Date().toISOString();
 
-  for (const item of queue) {
-    const currentNumber = sent + remaining.length + 1;
+  // Preserve queue order so a newly-created patient is uploaded before its chart.
+  for (let index = 0; index < queue.length; index += 1) {
+    const item = queue[index];
+    const currentNumber = index + 1;
     const basePercent = window.__fullSyncInProgress ? 15 : 8;
     const rangePercent = window.__fullSyncInProgress ? 50 : 84;
-    setSyncProgress(basePercent + ((currentNumber - 1) / Math.max(totalItems, 1)) * rangePercent, 'Uploading records', `Record ${currentNumber} of ${totalItems} · ${item.payload && item.payload.type ? item.payload.type.replace(/_/g, ' ') : 'clinical record'}`);
+
+    setSyncProgress(
+      basePercent + ((currentNumber - 1) / Math.max(totalItems, 1)) * rangePercent,
+      'Uploading to Supabase',
+      `Record ${currentNumber} of ${totalItems} · ${item.payload && item.payload.type ? item.payload.type.replace(/_/g, ' ') : 'clinical record'}`
+    );
+
     try {
-      await sendToAppsScript(item.payload);
+      await sendToSupabaseRecordSync(item.payload);
       markPayloadAsSynced(item.payload, syncedAt);
       sent += 1;
-      setSyncProgress(basePercent + (currentNumber / Math.max(totalItems, 1)) * rangePercent, 'Uploading records', `${sent} of ${totalItems} uploaded · ${Math.max(totalItems - currentNumber, 0)} remaining`);
     } catch (error) {
-      console.error('Upload failed:', error);
+      console.error('Supabase record upload failed:', error);
+
+      // If the device lost its secure sync session, keep this and all later
+      // records pending so nothing is silently dropped or reordered.
+      if (error && error.status === 401) {
+        remaining.push(...queue.slice(index));
+        break;
+      }
+
       remaining.push(item);
     }
   }
@@ -225,304 +262,17 @@ async function syncPendingRecords(showAlert = false) {
   updateQueueIndicators();
 
   if (typeof render === 'function') render();
-  if (standaloneUpload) completeSyncProgress(`Uploaded ${sent}. Remaining in queue: ${remaining.length}.`);
-  if (showAlert) alert(`Upload finished. Sent: ${sent}. Remaining: ${remaining.length}.`);
+
+  if (standaloneUpload) {
+    if (remaining.length) failSyncProgress();
+    else completeSyncProgress();
+  }
+
+  if (showAlert) {
+    alert(`Upload finished. Sent: ${sent}. Remaining: ${remaining.length}.`);
+  }
 
   return { sent, remaining: remaining.length };
-}
-
-function normalizeCloudPatient(row) {
-  return {
-    id: row.id || row.patientId || '',
-    name: row.name || '',
-    age: row.age || '',
-    sex: row.sex || '',
-    civilStatus: row.civilStatus || '',
-    contact: row.contact || '',
-    address: row.address || '',
-    referredBy: row.referredBy || '',
-    patientStatus: row.patientStatus || '',
-    weight: row.weight || '',
-    bp: row.bp || '',
-    bmi: row.bmi || '',
-    occupation: row.occupation || '',
-    chiefComplaint: row.chiefComplaint || '',
-    hpi: row.hpi || '',
-    pmh: Array.isArray(row.pmh) ? row.pmh : [],
-    obgyn: row.obgyn || {},
-    obScore: row.obScore || {},
-    familyHistory: row.familyHistory || {},
-    personalSocial: row.personalSocial || {},
-    obgynHistory: row.obgynHistory || '',
-    familySocial: row.familySocial || '',
-    physicalExam: row.physicalExam || '',
-    diagnosis: row.diagnosis || '',
-    plan: row.plan || '',
-    createdAt: row.createdAt || row.updatedAt || row.syncedAt || new Date().toISOString(),
-    updatedAt: row.updatedAt || row.syncedAt || new Date().toISOString(),
-    syncedAt: row.syncedAt || new Date().toISOString(),
-    syncStatus: 'synced'
-  };
-}
-
-function normalizeCloudChart(row) {
-  const data = row.data || {};
-  return {
-    id: row.id || row.chartId || '',
-    patientId: row.patientId || '',
-    patientName: row.patientName || '',
-    type: row.type || row.documentType || '',
-    documentType: row.documentType || row.type || '',
-    title: row.title || '',
-    data,
-    followUpId: row.followUpId || data.followUpId || '',
-    visitId: row.visitId || data.visitId || '',
-    visitType: row.visitType || data.visitType || '',
-    visitDate: row.visitDate || data.visitDate || '',
-    createdAt: row.createdAt || row.syncedAt || new Date().toISOString(),
-    updatedAt: row.updatedAt || row.createdAt || row.syncedAt || new Date().toISOString(),
-    presetId: row.presetId || '',
-    presetName: row.presetName || '',
-    presetVersion: row.presetVersion || '',
-    manuallyModified: Boolean(row.manuallyModified),
-    reviewedBy: row.reviewedBy || '',
-    reviewedAt: row.reviewedAt || '',
-    syncedAt: row.syncedAt || new Date().toISOString(),
-    syncStatus: 'synced'
-  };
-}
-
-function normalizeCloudAppointment(row) {
-  return {
-    id: row.id || row.appointmentId || '',
-    patientId: row.patientId || '',
-    patientName: row.patientName || '',
-    appointmentDate: row.appointmentDate || '',
-    appointmentTime: row.appointmentTime || '',
-    type: row.type || 'Follow-up Check-up',
-    reason: row.reason || '',
-    status: row.status || 'Scheduled',
-    remarks: row.remarks || '',
-    createdAt: row.createdAt || row.syncedAt || new Date().toISOString(),
-    updatedAt: row.updatedAt || row.createdAt || row.syncedAt || new Date().toISOString(),
-    syncedAt: row.syncedAt || new Date().toISOString(),
-    syncStatus: 'synced'
-  };
-}
-
-function mergeByNewest(localRows, cloudRows) {
-  const records = new Map();
-
-  cloudRows.forEach(record => {
-    if (record && record.id) records.set(record.id, record);
-  });
-
-  localRows.forEach(local => {
-    if (!local || !local.id) return;
-
-    const cloud = records.get(local.id);
-    if (!cloud) {
-      records.set(local.id, local);
-      return;
-    }
-
-    const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
-    const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
-
-    if (local.syncStatus === 'pending' || localTime > cloudTime) {
-      records.set(local.id, local);
-    }
-  });
-
-  return Array.from(records.values()).sort((a, b) => {
-    return new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0);
-  });
-}
-
-
-function mergePatientRecords(localRows, cloudRows) {
-  const localMap = new Map((localRows || []).filter(Boolean).map(record => [record.id, record]));
-  const cloudMap = new Map((cloudRows || []).filter(Boolean).map(record => [record.id, record]));
-  const ids = new Set([...localMap.keys(), ...cloudMap.keys()]);
-  const result = [];
-  ids.forEach(id => {
-    const local = localMap.get(id);
-    const cloud = cloudMap.get(id);
-    if (!local) return result.push(cloud);
-    if (!cloud) return result.push(local);
-    const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
-    const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
-    const localWins = local.syncStatus === 'pending' || localTime > cloudTime;
-    const winner = localWins ? local : cloud;
-    const fallback = localWins ? cloud : local;
-    result.push(Object.assign({}, fallback, winner, {
-      patientStatus: winner.patientStatus || fallback.patientStatus || '',
-      referredBy: winner.referredBy || fallback.referredBy || '',
-      createdAt: winner.createdAt || fallback.createdAt || ''
-    }));
-  });
-  return result.sort((a,b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
-}
-
-function requestJsonp(action = 'download', timeoutMs = 30000) {
-  return new Promise((resolve, reject) => {
-    let baseUrl;
-
-    try {
-      baseUrl = validateAppsScriptUrl(getAppsScriptUrl());
-    } catch (error) {
-      reject(error);
-      return;
-    }
-
-    const callbackName = '__obgCloud_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-    const script = document.createElement('script');
-    let finished = false;
-
-    const cleanup = () => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      try { delete window[callbackName]; } catch (error) { window[callbackName] = undefined; }
-      if (script.parentNode) script.parentNode.removeChild(script);
-    };
-
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error('Cloud request timed out. Confirm the latest Code.gs is deployed and the URL ends in /exec.'));
-    }, timeoutMs);
-
-    window[callbackName] = response => {
-      cleanup();
-
-      if (!response || response.success !== true) {
-        reject(new Error(response && response.message ? response.message : 'Cloud request failed.'));
-        return;
-      }
-
-      resolve(response);
-    };
-
-    script.onerror = () => {
-      cleanup();
-      reject(new Error('Apps Script response could not be loaded. Check the /exec URL and Netlify security headers.'));
-    };
-
-    const url = new URL(baseUrl);
-    url.searchParams.set('action', action);
-    url.searchParams.set('callback', callbackName);
-    url.searchParams.set('prefix', callbackName);
-    url.searchParams.set('_', String(Date.now()));
-    script.src = url.toString();
-    script.async = true;
-
-    document.head.appendChild(script);
-  });
-}
-
-async function authorizeSupabaseSyncSession(showAlert = true, tokenOverride = '') {
-  const token = String(tokenOverride || '').trim();
-  if (!token) {
-    if (showAlert) alert('Enter the Sync Authorization Token in Profile / Settings → Database & Sync, then click Authorize This Device.');
-    return false;
-  }
-
-  const response = await fetch('/.netlify/functions/sync-snapshot', {
-    method: 'POST',
-    cache: 'no-store',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'authorize', token })
-  });
-
-  let result = {};
-  try { result = await response.json(); } catch (error) {}
-
-  if (!response.ok || !result.ok) {
-    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
-    if (showAlert) alert('Sync authorization failed: ' + (result.error || ('HTTP ' + response.status)));
-    return false;
-  }
-
-  localStorage.setItem('obgyne_supabase_sync_authorized_v1', new Date().toISOString());
-
-  // Verify that the browser actually retained the secure sync cookie.
-  const verify = await fetch('/.netlify/functions/sync-snapshot?mode=ping&_=auth', {
-    method: 'GET',
-    cache: 'no-store',
-    credentials: 'include',
-    headers: { Accept: 'application/json' }
-  });
-
-  if (!verify.ok) {
-    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
-    if (showAlert) alert('Sync authorization was accepted, but the browser did not retain the secure session. Refresh the site and try again.');
-    return false;
-  }
-
-  if (showAlert) alert('This device is now authorized for automatic Supabase sync.');
-  return true;
-}
-
-async function authorizeSupabaseSyncFromSettings() {
-  const input = document.getElementById('set_syncAuthorizationToken');
-  const status = document.getElementById('syncAuthorizationStatus');
-  const token = input ? input.value.trim() : '';
-
-  if (!token) {
-    if (status) {
-      status.textContent = 'Enter the one-time authorization token first.';
-      status.className = 'status-bad';
-    }
-    return;
-  }
-
-  if (status) {
-    status.textContent = 'Authorizing this device…';
-    status.className = '';
-  }
-
-  const ok = await authorizeSupabaseSyncSession(false, token);
-
-  if (ok) {
-    if (input) input.value = '';
-    if (status) {
-      status.textContent = 'Authorized. Automatic Supabase sync is enabled on this browser.';
-      status.className = 'status-ok';
-    }
-    setTimeout(() => {
-      if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
-    }, 300);
-  } else if (status) {
-    status.textContent = 'Authorization failed. Check the token and try again.';
-    status.className = 'status-bad';
-  }
-}
-
-async function requestSupabaseSnapshot(mode = 'full', allowAuthorize = false) {
-  const response = await fetch('/.netlify/functions/sync-snapshot?mode=' + encodeURIComponent(mode), {
-    method: 'GET',
-    cache: 'no-store',
-    credentials: 'include',
-    headers: { Accept: 'application/json' }
-  });
-
-  if (response.status === 401) {
-    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
-    if (allowAuthorize) {
-      const authorized = await authorizeSupabaseSyncSession(false);
-      if (authorized) return requestSupabaseSnapshot(mode, false);
-    }
-  }
-
-  let result = {};
-  try { result = await response.json(); } catch (error) {}
-  if (!response.ok || !result.ok) {
-    const err = new Error(result.error || ('Supabase sync returned HTTP ' + response.status));
-    err.status = response.status;
-    throw err;
-  }
-  return result;
 }
 
 async function testCloudConnection(showAlert = true) {
@@ -598,12 +348,12 @@ async function fullTwoWaySync(showAlert = true) {
 async function autoCloudSync() {
   if (!navigator.onLine || !isOnlineSyncEnabled() || window.__fullSyncInProgress) return;
   try {
-    // During the PostgreSQL migration, never route queued writes through the
-    // retired Apps Script transport. Keep pending edits local and refresh
-    // safely from Supabase; the record-level SQL writer is the next phase.
+    if (getSyncQueue().length) {
+      await syncPendingRecords(false);
+    }
     await checkForCloudChanges(false);
   } catch (error) {
-    console.warn('Background Supabase refresh skipped:', error);
+    console.warn('Background Supabase sync skipped:', error);
   }
 }
 
