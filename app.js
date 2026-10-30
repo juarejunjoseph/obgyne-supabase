@@ -2704,17 +2704,13 @@ function savePatient(id = '', initialVisit = false) {
   if (patient.patientStatus === 'High Risk Pregnancy') toast(`${patient.name} is marked as High Risk Pregnancy.`, 'warning');
 }
 
-function deletePatient(id) {
+async function deletePatient(id) {
   const patient = getPatients().find(p => p.id === id);
   if (!patient) return alert('Patient record was not found.');
 
-  if (!confirm('Delete this patient?\n\nWhen online, this will also remove the patient and related visits, clinical documents, and appointments from Supabase.\n\nThis action cannot be undone.')) return;
+  if (!confirm('Delete this patient?\n\nThis will remove the patient and related visits, clinical documents, and appointments from Supabase when online.\n\nThis action cannot be undone.')) return;
 
-  savePatients(getPatients().filter(p => p.id !== id));
-  saveCharts(getCharts().filter(c => c.patientId !== id));
-  saveAppointments(getAppointments().filter(a => a.patientId !== id));
-
-  addToSyncQueue({
+  const payload = {
     type: 'patient_delete',
     action: 'delete',
     data: {
@@ -2722,12 +2718,62 @@ function deletePatient(id) {
       name: patient.name || '',
       deletedAt: new Date().toISOString()
     }
-  });
+  };
+
+  // ONLINE: delete from Supabase first so local and cloud cannot diverge.
+  if (navigator.onLine && typeof isCloudDatabaseEnabled === 'function' && isCloudDatabaseEnabled()) {
+    try {
+      setSyncProgress(15, 'Deleting patient', 'Removing the patient from Supabase…');
+      await sendToSupabaseRecordSync(payload);
+
+      savePatients(getPatients().filter(p => p.id !== id));
+      saveCharts(getCharts().filter(c => c.patientId !== id));
+      saveAppointments(getAppointments().filter(a => a.patientId !== id));
+
+      // Remove stale save/delete queue items for this patient after confirmed cloud delete.
+      const cleanedQueue = getSyncQueue().filter(item => {
+        const q = item && item.payload ? item.payload : {};
+        const d = q.data || {};
+        if (q.type === 'patient' && d.id === id) return false;
+        if (q.type === 'patient_delete' && d.id === id) return false;
+        if (q.type === 'chart' && d.patientId === id) return false;
+        if (q.type === 'chart_delete' && d.patientId === id) return false;
+        if (q.type === 'appointment' && d.patientId === id) return false;
+        return true;
+      });
+      saveSyncQueue(cleanedQueue);
+      updateQueueIndicators();
+
+      state.activePatientId = '';
+      state.view = 'patients';
+      completeSyncProgress();
+      render();
+      toast('Patient deleted from this device and Supabase.', 'success');
+      return;
+    } catch (error) {
+      failSyncProgress();
+      console.error('Cloud patient deletion failed:', error);
+
+      if (error && error.status === 401) {
+        alert('Patient was NOT deleted. This device needs Supabase authorization. Open Profile / Settings → Database & Sync → One-Time Device Authorization.');
+        return;
+      }
+
+      alert('Patient was NOT deleted because Supabase deletion failed:\n\n' + (error.message || 'Unknown error') + '\n\nThe local record was kept so both devices stay consistent.');
+      return;
+    }
+  }
+
+  // OFFLINE: allow local work, but keep a durable pending delete for reconnect.
+  savePatients(getPatients().filter(p => p.id !== id));
+  saveCharts(getCharts().filter(c => c.patientId !== id));
+  saveAppointments(getAppointments().filter(a => a.patientId !== id));
+  addToSyncQueue(payload);
 
   state.activePatientId = '';
   state.view = 'patients';
   render();
-  toast('Patient deleted locally. Cloud deletion will sync automatically when online.', 'success');
+  toast('Patient deleted locally. Cloud deletion is pending until internet is available.', 'warning');
 }
 
 function openPrintPreview() {
