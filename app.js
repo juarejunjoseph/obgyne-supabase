@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.3';
+const APP_VERSION = '27.0.0-alpha.4';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -316,7 +316,8 @@ async function login() {
     render();
     setTimeout(showDailyNotificationSummary, 350);
     setTimeout(() => {
-      if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
+      if (typeof startCloudChangeWatcher === 'function') startCloudChangeWatcher();
+      else if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
     }, 900);
   } finally {
     if (button && !state.loggedIn) { button.disabled = false; button.textContent = 'Login'; }
