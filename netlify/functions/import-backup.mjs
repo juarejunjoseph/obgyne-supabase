@@ -402,10 +402,21 @@ export async function handler(event) {
     return json(405, { ok: false, error: 'POST required.' });
   }
 
-  const expectedToken = process.env.IMPORT_ADMIN_TOKEN || '';
-  const suppliedToken = event.headers['x-import-token'] || event.headers['X-Import-Token'] || '';
-  if (!expectedToken || suppliedToken !== expectedToken) {
-    return json(401, { ok: false, error: 'Invalid migration authorization token.' });
+  const expectedToken = String(process.env.IMPORT_ADMIN_TOKEN || '').trim();
+  const suppliedToken = String(event.headers['x-import-token'] || event.headers['X-Import-Token'] || '').trim();
+
+  if (!expectedToken) {
+    return json(500, {
+      ok: false,
+      error: 'IMPORT_ADMIN_TOKEN is not available to the deployed Netlify Function. Save the environment variable and redeploy the site.'
+    });
+  }
+
+  if (suppliedToken !== expectedToken) {
+    return json(401, {
+      ok: false,
+      error: 'Invalid migration authorization token. Re-copy the exact IMPORT_ADMIN_TOKEN value from Netlify, then redeploy if the variable was recently changed.'
+    });
   }
 
   const supabaseUrl = process.env.SUPABASE_URL || '';
