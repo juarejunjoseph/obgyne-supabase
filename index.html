@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OB-Gyne Patient Management Portal</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
+  <link rel="apple-touch-icon" href="/assets/icon-192.png" />
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="stylesheet" href="styles.css?v=27.0.0-alpha.1" />
+  <link rel="stylesheet" href="inventory.css?v=27.0.0-alpha.1" />
+  <link rel="stylesheet" href="dispensing.css?v=27.0.0-alpha.1" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <script>
+    window.addEventListener('error', function (event) {
+      var root = document.getElementById('app');
+      if (root && !root.innerHTML.trim()) {
+        root.innerHTML = '<div style="padding:24px;font-family:Arial,sans-serif"><h2>Application startup error</h2><p>Please refresh the page. If this remains visible, replace all project files with the same version.</p><pre style="white-space:pre-wrap;background:#f3f4f6;padding:12px;border:1px solid #d1d5db">' + String(event.message || 'Unknown error').replace(/[&<>]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}) + '</pre></div>';
+      }
+    });
+  </script>
+  <script src="storage.js?v=27.0.0-alpha.1"></script>
+  <script src="cloud-database.js?v=27.0.0-alpha.1"></script>
+  <script src="users.js?v=27.0.0-alpha.1"></script>
+  <script src="sync.js?v=27.0.0-alpha.1"></script>
+  <script src="inventory.js?v=27.0.0-alpha.1"></script>
+  <script src="dispensing.js?v=27.0.0-alpha.1"></script>
+  <script src="app.js?v=27.0.0-alpha.1"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.1').then(function(reg){ reg.update(); }).catch(console.warn);
+      });
+    }
+  </script>
+</body>
+</html>
