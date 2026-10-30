@@ -1,4 +1,4 @@
-const CACHE_NAME = 'obgyne-portal-simple-cache-v27-0-0-alpha-17';
+const CACHE_NAME = 'obgyne-portal-simple-cache-v27-0-0-alpha-18';
 const APP_FILES = [
   '/',
   '/index.html',
