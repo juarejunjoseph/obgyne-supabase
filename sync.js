@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.7';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.8';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -416,6 +416,127 @@ async function requestSupabaseSnapshot(mode = 'full', allowAuthorize = false) {
   }
 
   return result;
+}
+
+function normalizeCloudPatient(row) {
+  return {
+    id: row.id || row.patientId || '',
+    recordDate: row.recordDate || row.record_date || '',
+    name: row.name || '',
+    age: row.age ?? '',
+    sex: row.sex || '',
+    civilStatus: row.civilStatus || row.civil_status || '',
+    contact: row.contact || '',
+    address: row.address || '',
+    referredBy: row.referredBy || row.referred_by || '',
+    patientStatus: row.patientStatus || row.patient_status || '',
+    weight: row.weight ?? '',
+    bp: row.bp || '',
+    bmi: row.bmi || '',
+    occupation: row.occupation || '',
+    chiefComplaint: row.chiefComplaint || row.chief_complaint || '',
+    hpi: row.hpi || '',
+    pmh: Array.isArray(row.pmh) ? row.pmh : [],
+    obgyn: row.obgyn || {},
+    obScore: row.obScore || row.ob_score || {},
+    familyHistory: row.familyHistory || row.family_history || {},
+    personalSocial: row.personalSocial || row.personal_social || {},
+    obgynHistory: row.obgynHistory || row.obgyn_history || '',
+    familySocial: row.familySocial || row.family_social || '',
+    physicalExam: row.physicalExam || row.physical_exam || '',
+    diagnosis: row.diagnosis || '',
+    plan: row.plan || '',
+    createdAt: row.createdAt || row.created_at || row.updatedAt || row.updated_at || new Date().toISOString(),
+    updatedAt: row.updatedAt || row.updated_at || row.createdAt || row.created_at || new Date().toISOString(),
+    syncedAt: row.syncedAt || row.updatedAt || row.updated_at || new Date().toISOString(),
+    syncStatus: 'synced'
+  };
+}
+
+function normalizeCloudChart(row) {
+  const data = row.data || {};
+  return {
+    id: row.id || row.chartId || '',
+    patientId: row.patientId || row.patient_id || '',
+    patientName: row.patientName || '',
+    type: row.type || row.documentType || row.document_type || '',
+    documentType: row.documentType || row.document_type || row.type || '',
+    title: row.title || '',
+    data,
+    followUpId: row.followUpId || row.follow_up_id || data.followUpId || '',
+    visitId: row.visitId || row.visit_id || data.visitId || '',
+    visitType: row.visitType || data.visitType || '',
+    visitDate: row.visitDate || row.visit_date || row.documentDate || row.document_date || data.visitDate || '',
+    createdAt: row.createdAt || row.created_at || row.updatedAt || row.updated_at || new Date().toISOString(),
+    updatedAt: row.updatedAt || row.updated_at || row.createdAt || row.created_at || new Date().toISOString(),
+    presetId: row.presetId || data.selectedPreset || '',
+    presetName: row.presetName || data.presetName || '',
+    presetVersion: row.presetVersion || data.presetVersion || '',
+    manuallyModified: Boolean(row.manuallyModified || data.manuallyModified),
+    reviewedBy: row.reviewedBy || row.reviewed_by || data.reviewedBy || '',
+    reviewedAt: row.reviewedAt || row.reviewed_at || data.reviewedAt || '',
+    syncedAt: row.syncedAt || row.updatedAt || row.updated_at || new Date().toISOString(),
+    syncStatus: 'synced'
+  };
+}
+
+function normalizeCloudAppointment(row) {
+  return {
+    id: row.id || row.appointmentId || '',
+    patientId: row.patientId || row.patient_id || '',
+    patientName: row.patientName || '',
+    appointmentDate: row.appointmentDate || row.appointment_date || '',
+    appointmentTime: row.appointmentTime || row.appointment_time || '',
+    type: row.type || 'Follow-up Check-up',
+    reason: row.reason || '',
+    status: row.status || 'Scheduled',
+    remarks: row.remarks || row.notes || '',
+    createdAt: row.createdAt || row.created_at || row.updatedAt || row.updated_at || new Date().toISOString(),
+    updatedAt: row.updatedAt || row.updated_at || row.createdAt || row.created_at || new Date().toISOString(),
+    syncedAt: row.syncedAt || row.updatedAt || row.updated_at || new Date().toISOString(),
+    syncStatus: 'synced'
+  };
+}
+
+function mergeByNewest(localRows, cloudRows) {
+  const records = new Map();
+  (cloudRows || []).forEach(record => { if (record && record.id) records.set(record.id, record); });
+  (localRows || []).forEach(local => {
+    if (!local || !local.id) return;
+    const cloud = records.get(local.id);
+    if (!cloud) {
+      records.set(local.id, local);
+      return;
+    }
+    const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
+    const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
+    if (local.syncStatus === 'pending' || localTime > cloudTime) records.set(local.id, local);
+  });
+  return Array.from(records.values()).sort((a,b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+}
+
+function mergePatientRecords(localRows, cloudRows) {
+  const localMap = new Map((localRows || []).filter(Boolean).map(record => [record.id, record]));
+  const cloudMap = new Map((cloudRows || []).filter(Boolean).map(record => [record.id, record]));
+  const ids = new Set([...localMap.keys(), ...cloudMap.keys()]);
+  const result = [];
+  ids.forEach(id => {
+    const local = localMap.get(id);
+    const cloud = cloudMap.get(id);
+    if (!local) return result.push(cloud);
+    if (!cloud) return result.push(local);
+    const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
+    const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
+    const localWins = local.syncStatus === 'pending' || localTime > cloudTime;
+    const winner = localWins ? local : cloud;
+    const fallback = localWins ? cloud : local;
+    result.push(Object.assign({}, fallback, winner, {
+      patientStatus: winner.patientStatus || fallback.patientStatus || '',
+      referredBy: winner.referredBy || fallback.referredBy || '',
+      createdAt: winner.createdAt || fallback.createdAt || ''
+    }));
+  });
+  return result.sort((a,b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
 }
 
 async function testCloudConnection(showAlert = true) {
