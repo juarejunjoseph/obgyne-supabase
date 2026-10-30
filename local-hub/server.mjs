@@ -233,7 +233,7 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req)) || '{}');
       if (body.action !== 'authorize') return json(res, 400, { ok:false, error:'Invalid sync action.' });
       if (IMPORT_ADMIN_TOKEN && String(body.token || '').trim() !== IMPORT_ADMIN_TOKEN) {
-        return json(res, 401, { ok:false, error:'Invalid sync authorization token.' });
+        return json(res, 401, { ok:false, error:'The token entered does not match this Local Hub configuration. Open OB-Gyne Local Hub Control and use Reconfigure Sync Token, then try again.' });
       }
       return json(res, 200, { ok:true, authorized:true, localHub:true }, {
         'Set-Cookie':'obgyne_local_sync_session=' + localSessionValue + '; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict'
