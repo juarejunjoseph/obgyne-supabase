@@ -47,7 +47,8 @@ function Show-Header {
   Write-Host ' [5] Open Local Portal'
   Write-Host ' [6] Open Server Logs'
   Write-Host ' [7] Update System from GitHub'
-  Write-Host ' [8] Exit'
+  Write-Host ' [8] Reconfigure Sync Token'
+  Write-Host ' [9] Exit'
   Write-Host '--------------------------------------------------------'
 }
 
@@ -103,7 +104,72 @@ while ($true) {
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StartScript | Out-Host
       Start-Sleep -Seconds 2
     }
-    '8' { break }
+    '8' {
+      Clear-Host
+      Write-Host '========================================================' -ForegroundColor DarkGreen
+      Write-Host '          RECONFIGURE SUPABASE SYNC TOKEN' -ForegroundColor Green
+      Write-Host '========================================================' -ForegroundColor DarkGreen
+      Write-Host ''
+      Write-Host 'Enter the SAME IMPORT_ADMIN_TOKEN currently configured in Netlify.'
+      Write-Host 'The token will not be displayed while typing.'
+      Write-Host ''
+
+      $secure = Read-Host 'Sync Authorization Token' -AsSecureString
+      $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+      try { $newToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+
+      if ([string]::IsNullOrWhiteSpace($newToken)) {
+        Write-Host 'Token cannot be empty.' -ForegroundColor Red
+        Start-Sleep -Seconds 2
+      } else {
+        Write-Host ''
+        Write-Host 'Validating token with Netlify...' -ForegroundColor Cyan
+        try {
+          $body = @{ action = 'authorize'; token = $newToken } | ConvertTo-Json -Compress
+          $response = Invoke-WebRequest -Uri 'https://obgyne-patient-portalv2.netlify.app/.netlify/functions/sync-snapshot' -Method POST -ContentType 'application/json' -Body $body -TimeoutSec 10 -UseBasicParsing
+          if ($response.StatusCode -ne 200) { throw ('HTTP ' + $response.StatusCode) }
+
+          $envFile = Join-Path $RepoRoot '.env'
+          $lines = @()
+          if (Test-Path $envFile) { $lines = Get-Content $envFile }
+          $found = $false
+          $updated = foreach ($line in $lines) {
+            if ($line -match '^IMPORT_ADMIN_TOKEN=') {
+              $found = $true
+              'IMPORT_ADMIN_TOKEN=' + $newToken
+            } else {
+              $line
+            }
+          }
+          if (-not $found) { $updated += 'IMPORT_ADMIN_TOKEN=' + $newToken }
+          if (-not ($updated -match '^NETLIFY_ORIGIN=')) { $updated += 'NETLIFY_ORIGIN=https://obgyne-patient-portalv2.netlify.app' }
+          if (-not ($updated -match '^LOCAL_HUB_PORT=')) { $updated += 'LOCAL_HUB_PORT=8787' }
+          if (-not ($updated -match '^LOCAL_HUB_HOST=')) { $updated += 'LOCAL_HUB_HOST=0.0.0.0' }
+          Set-Content -Path $envFile -Value $updated -Encoding utf8
+
+          Write-Host 'Token accepted by Netlify and saved locally.' -ForegroundColor Green
+          Write-Host 'Restarting Local Hub...' -ForegroundColor Cyan
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript | Out-Null
+          Start-Sleep -Seconds 1
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StartScript | Out-Null
+          Start-Sleep -Seconds 3
+
+          $health = Get-HubHealth
+          if ($health) {
+            Write-Host 'Local Hub restarted successfully.' -ForegroundColor Green
+          } else {
+            Write-Host 'Token was saved, but the Local Hub did not respond after restart. Check Server Logs.' -ForegroundColor Yellow
+          }
+        } catch {
+          Write-Host ''
+          Write-Host 'Token was NOT accepted by Netlify.' -ForegroundColor Red
+          Write-Host 'Copy the current IMPORT_ADMIN_TOKEN exactly from your Netlify environment configuration and try again.'
+        }
+        Write-Host ''
+        Read-Host 'Press Enter to return to the Local Hub Control'
+      }
+    }
+    '9' { break }
     default {
       Write-Host 'Invalid selection.' -ForegroundColor Yellow
       Start-Sleep -Seconds 1
