@@ -1,13 +1,14 @@
 {
   "name": "obgyne-supabase",
   "private": true,
-  "version": "27.0.0-alpha.2",
+  "version": "27.0.0-alpha.3",
   "type": "module",
   "scripts": {
     "seed:backup": "node scripts/seed-backup.mjs"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "@supabase/supabase-js": "^2.57.4"
   }
 }
