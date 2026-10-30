@@ -106,7 +106,7 @@ function createId(prefix) {
 function exportBackup() {
   const backup = {
     app: 'OB-Gyne Patient Management Portal',
-    version: 'simple-ui-v27.0.0-alpha.1',
+    version: 'simple-ui-v27.0.0-alpha.2',
     exportedAt: new Date().toISOString(),
     settings: getSettings(),
     patients: getPatients(),
