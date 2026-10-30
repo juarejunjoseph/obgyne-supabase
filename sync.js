@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.18';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.19';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -631,12 +631,32 @@ async function downloadOnlineRecords(showAlert = true, replaceLocal = false, qui
     const cloudCharts = (result.charts || []).map(normalizeCloudChart).filter(item => item.id);
     const cloudAppointments = (result.appointments || []).map(normalizeCloudAppointment).filter(item => item.id);
 
+    const deletedPatientIds = new Set((result.deletedPatients || []).map(x => x && x.id).filter(Boolean));
+    const deletedChartIds = new Set((result.deletedCharts || []).map(x => x && x.id).filter(Boolean));
+    const deletedAppointmentIds = new Set((result.deletedAppointments || []).map(x => x && x.id).filter(Boolean));
+
+    if (deletedPatientIds.size) {
+      savePatients(getPatients().filter(p => !deletedPatientIds.has(p.id)));
+      saveCharts(getCharts().filter(c => !deletedPatientIds.has(c.patientId)));
+      saveAppointments(getAppointments().filter(a => !deletedPatientIds.has(a.patientId)));
+    }
+    if (deletedChartIds.size) {
+      saveCharts(getCharts().filter(c => !deletedChartIds.has(c.id)));
+    }
+    if (deletedAppointmentIds.size) {
+      saveAppointments(getAppointments().filter(a => !deletedAppointmentIds.has(a.id)));
+    }
+
     if (typeof mergeInventoryCloudPayload === 'function') mergeInventoryCloudPayload(result);
     if (typeof mergeCloudUsers === 'function') mergeCloudUsers(result.users || []);
 
-    savePatients(replaceLocal ? cloudPatients : mergePatientRecords(getPatients(), cloudPatients));
-    saveCharts(replaceLocal ? cloudCharts : mergeByNewest(getCharts(), cloudCharts));
-    saveAppointments(replaceLocal ? cloudAppointments : mergeByNewest(getAppointments(), cloudAppointments));
+    const activeCloudPatients = cloudPatients.filter(p => !deletedPatientIds.has(p.id));
+    const activeCloudCharts = cloudCharts.filter(c => !deletedChartIds.has(c.id) && !deletedPatientIds.has(c.patientId));
+    const activeCloudAppointments = cloudAppointments.filter(a => !deletedAppointmentIds.has(a.id) && !deletedPatientIds.has(a.patientId));
+
+    savePatients(replaceLocal ? activeCloudPatients : mergePatientRecords(getPatients().filter(p => !deletedPatientIds.has(p.id)), activeCloudPatients));
+    saveCharts(replaceLocal ? activeCloudCharts : mergeByNewest(getCharts().filter(c => !deletedChartIds.has(c.id) && !deletedPatientIds.has(c.patientId)), activeCloudCharts));
+    saveAppointments(replaceLocal ? activeCloudAppointments : mergeByNewest(getAppointments().filter(a => !deletedAppointmentIds.has(a.id) && !deletedPatientIds.has(a.patientId)), activeCloudAppointments));
 
     localStorage.setItem(SYNC_KEYS.lastPull, new Date().toISOString());
     if (result.revision) localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
