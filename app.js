@@ -1977,6 +1977,19 @@ function settingsScreen() {
         <label class="check-item"><input id="set_realtimeEnabled" type="checkbox" ${s.realtimeEnabled !== false ? 'checked' : ''}> Enable Realtime Updates</label>
       </div>
 
+      <div style="margin-top:16px;padding:14px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#f8fafc">
+        <h3 style="margin:0 0 6px;font-size:15px">One-Time Device Authorization</h3>
+        <p class="help-text" style="margin:0 0 10px">Enter the clinic Sync Authorization Token once on this computer. After authorization, this browser can automatically sync with Supabase when the system opens. The token is not saved in the portal.</p>
+        <div class="field">
+          <label>Sync Authorization Token</label>
+          <input id="set_syncAuthorizationToken" type="password" value="" placeholder="Enter one-time clinic token" autocomplete="new-password">
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn btn-success" onclick="authorizeSupabaseSyncFromSettings()">Authorize This Device</button>
+          <span id="syncAuthorizationStatus" class="help-text">Required once per browser/device.</span>
+        </div>
+      </div>
+
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border,#e5e7eb)">
         <h3 style="margin:0 0 8px;font-size:15px">Optional Clinic Local Hub</h3>
         <p class="help-text">For a future clinic-Wi-Fi edge cache, the portal will check one known local service instead of scanning the network. Recommended local address: <b>http://obgyne.local:8787</b>.</p>
@@ -2529,20 +2542,10 @@ async function syncDatabaseNow() {
   } catch (error) {
     const message = String(error && error.message ? error.message : error);
 
-    if (/Sync authorization required/i.test(message) && typeof authorizeSupabaseSyncSession === 'function') {
-      const authorized = await authorizeSupabaseSyncSession(true);
-      if (!authorized) return;
-
-      try {
-        await fullTwoWaySync(true);
-        render();
-        return;
-      } catch (retryError) {
-        failSyncProgress();
-        console.error('Database sync retry failed:', retryError);
-        alert('Database sync failed after authorization: ' + (retryError.message || 'Unknown error'));
-        return;
-      }
+    if (/Sync authorization required/i.test(message)) {
+      failSyncProgress();
+      alert('This device is not yet authorized for Supabase sync.\n\nOpen Profile / Settings → Database & Sync → One-Time Device Authorization, enter the clinic token, then click Authorize This Device.');
+      return;
     }
 
     failSyncProgress();
