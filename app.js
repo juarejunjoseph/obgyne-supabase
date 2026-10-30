@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.12';
+const APP_VERSION = '27.0.0-alpha.13';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -1997,8 +1997,8 @@ function settingsScreen() {
       </div>
 
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border,#e5e7eb)">
-        <h3 style="margin:0 0 8px;font-size:15px">Optional Clinic Local Hub</h3>
-        <p class="help-text">For a future clinic-Wi-Fi edge cache, the portal will check one known local service instead of scanning the network. Recommended local address: <b>http://obgyne.local:8787</b>.</p>
+        <h3 style="margin:0 0 8px;font-size:15px">Clinic Local Hub</h3>
+        <p class="help-text">Run the Local Hub on one clinic computer to share the portal over the same Wi-Fi. Use that computer's clinic-Wi-Fi address, for example <b>http://192.168.1.20:8787</b>. The hub keeps a local cache and local pending queue, then forwards changes to Supabase when internet is available.</p>
         <div class="field">
           <label>Local Clinic Hub URL</label>
           <input id="set_localHubUrl" name="localHubUrl" value="${attr(s.localHubUrl || 'http://obgyne.local:8787')}" placeholder="http://obgyne.local:8787" autocomplete="off">
@@ -2013,9 +2013,10 @@ function settingsScreen() {
         <button type="button" class="btn btn-primary" onclick="saveProfileSettings()">Save Database Configuration</button>
         <button type="button" class="btn btn-success" onclick="saveProfileSettings(false); testDatabaseConnection(true)">Test Cloud Database</button>
         <button type="button" class="btn btn-secondary" onclick="saveProfileSettings(false); testLocalHubConnection(true)">Test Local Hub</button>
+        <button type="button" class="btn btn-secondary" onclick="saveProfileSettings(false); openLocalHubPortal()">Open Local Portal</button>
       </div>
 
-      <p class="help-text" style="margin-top:12px"><b>Migration stage:</b> This branch configures the new SQL connection and disables dependence on the Apps Script URL in Settings. Patient/chart/inventory table migration and record-by-record sync are the next implementation step.</p>
+      <p class="help-text" style="margin-top:12px"><b>Data routing:</b> Supabase remains the cloud source of truth. When the Clinic Local Hub is used, both clinic devices can work through the same LAN cache; queued local changes are forwarded to Supabase when internet access is available.</p>
     </div>
 
     <div class="card">
