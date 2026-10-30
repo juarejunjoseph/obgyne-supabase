@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.17';
+const APP_VERSION = '27.0.0-alpha.18';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -2514,9 +2514,40 @@ function showPersistentStaffRecordAttention(items) {
   writeLocal(STAFF_NOTIFICATION_ATTENTION_KEY, seen.concat(unseen.map(item => item.id)).slice(-200));
 }
 
+function openNotificationTarget(notificationId) {
+  const item = buildNotifications().find(n => n.id === notificationId);
+  if (!item) return;
+
+  state.notificationPanelOpen = false;
+
+  if (item.chartId) {
+    const chart = getCharts().find(c => c.id === item.chartId);
+    if (chart) {
+      loadChart(item.chartId);
+      return;
+    }
+  }
+
+  if (item.patientId) {
+    openPatient(item.patientId);
+    return;
+  }
+
+  render();
+}
+
+function notificationActionLabel(item) {
+  if (item && item.chartId) {
+    const chart = getCharts().find(c => c.id === item.chartId);
+    const type = chart ? (getChartDocumentType(normalizeChartRecordForDisplay(chart)) || chart.type || 'Clinical Record') : 'Clinical Record';
+    return 'Open ' + templateTitle(type);
+  }
+  return item && item.patientId ? 'Open Patient' : 'Open';
+}
+
 function notificationPanel(items) {
   const readIds = getReadNotificationIds();
-  return `<div class="notification-panel" onclick="event.stopPropagation()"><div class="notification-head"><b>Notifications</b><button type="button" class="btn" onclick="markAllNotificationsRead()">Mark all read</button></div>${items.length ? items.map(n => `<div class="notification-item ${n.priority} ${readIds.includes(n.id)?'notification-read':''}"><b>${esc(n.title)}</b><p>${esc(n.message)}</p>${n.patientId ? `<button type="button" class="btn btn-small" onclick="openPatient('${n.patientId}'); state.notificationPanelOpen=false;">Open Patient</button>` : ''}</div>`).join('') : '<div class="notification-empty">No important alerts.</div>'}</div>`;
+  return `<div class="notification-panel" onclick="event.stopPropagation()"><div class="notification-head"><b>Notifications</b><button type="button" class="btn" onclick="markAllNotificationsRead()">Mark all read</button></div>${items.length ? items.map(n => `<div class="notification-item ${n.priority} ${readIds.includes(n.id)?'notification-read':''}"><b>${esc(n.title)}</b><p>${esc(n.message)}</p>${(n.chartId || n.patientId) ? `<button type="button" class="btn btn-small" onclick="openNotificationTarget('${attr(n.id)}')">${esc(notificationActionLabel(n))}</button>` : ''}</div>`).join('') : '<div class="notification-empty">No important alerts.</div>'}</div>`;
 }
 function showDailyNotificationSummary() {
   const ns = getNotificationSettings();
