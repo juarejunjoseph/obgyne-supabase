@@ -40,8 +40,14 @@ let snapshot = readJson(SNAPSHOT_FILE, {
   charts: [],
   appointments: [],
   users: [],
-  inventory: {}
+  inventory: {},
+  deletedPatients: [],
+  deletedCharts: [],
+  deletedAppointments: []
 });
+snapshot.deletedPatients = Array.isArray(snapshot.deletedPatients) ? snapshot.deletedPatients : [];
+snapshot.deletedCharts = Array.isArray(snapshot.deletedCharts) ? snapshot.deletedCharts : [];
+snapshot.deletedAppointments = Array.isArray(snapshot.deletedAppointments) ? snapshot.deletedAppointments : [];
 let queue = readJson(QUEUE_FILE, []);
 let cloudCookie = '';
 let lastCloudOkAt = '';
@@ -112,24 +118,34 @@ function applyPayloadToSnapshot(payload) {
 
   if (payload.type === 'patient' && payload.action === 'save') {
     snapshot.patients = upsertById(snapshot.patients, { ...data, syncStatus:'synced', syncedAt:new Date().toISOString() });
+    snapshot.deletedPatients = (snapshot.deletedPatients || []).filter(x => x.id !== data.id);
   }
 
   if (payload.type === 'patient_delete' && payload.action === 'delete') {
+    const deletedAt = new Date().toISOString();
+    const relatedChartIds = (snapshot.charts || []).filter(x => x.patientId === data.id).map(x => x.id).filter(Boolean);
+    const relatedAppointmentIds = (snapshot.appointments || []).filter(x => x.patientId === data.id).map(x => x.id).filter(Boolean);
     snapshot.patients = (snapshot.patients || []).filter(x => x.id !== data.id);
     snapshot.charts = (snapshot.charts || []).filter(x => x.patientId !== data.id);
     snapshot.appointments = (snapshot.appointments || []).filter(x => x.patientId !== data.id);
+    snapshot.deletedPatients = upsertById(snapshot.deletedPatients || [], { id:data.id, deletedAt });
+    relatedChartIds.forEach(id => { snapshot.deletedCharts = upsertById(snapshot.deletedCharts || [], { id, deletedAt }); });
+    relatedAppointmentIds.forEach(id => { snapshot.deletedAppointments = upsertById(snapshot.deletedAppointments || [], { id, deletedAt }); });
   }
 
   if (payload.type === 'chart' && payload.action === 'save') {
     snapshot.charts = upsertById(snapshot.charts, { ...data, syncStatus:'synced', syncedAt:new Date().toISOString() });
+    snapshot.deletedCharts = (snapshot.deletedCharts || []).filter(x => x.id !== data.id);
   }
 
   if (payload.type === 'chart_delete' && payload.action === 'delete') {
     snapshot.charts = (snapshot.charts || []).filter(x => x.id !== data.id);
+    snapshot.deletedCharts = upsertById(snapshot.deletedCharts || [], { id:data.id, deletedAt:new Date().toISOString() });
   }
 
   if (payload.type === 'appointment' && payload.action === 'save') {
     snapshot.appointments = upsertById(snapshot.appointments, { ...data, syncStatus:'synced', syncedAt:new Date().toISOString() });
+    snapshot.deletedAppointments = (snapshot.deletedAppointments || []).filter(x => x.id !== data.id);
   }
 
   snapshot.revision = new Date().toISOString();
@@ -180,7 +196,13 @@ async function refreshSnapshot() {
     });
     const body = await response.json();
     if (!response.ok || !body.ok) throw new Error(body.error || 'Cloud snapshot failed.');
+    const previousDeletedPatients = snapshot.deletedPatients || [];
+    const previousDeletedCharts = snapshot.deletedCharts || [];
+    const previousDeletedAppointments = snapshot.deletedAppointments || [];
     snapshot = body;
+    snapshot.deletedPatients = previousDeletedPatients;
+    snapshot.deletedCharts = previousDeletedCharts;
+    snapshot.deletedAppointments = previousDeletedAppointments;
     snapshot.ok = true;
     saveSnapshot();
     lastCloudOkAt = new Date().toISOString();
@@ -264,7 +286,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok:true,
         service:'OB-Gyne Clinic Local Hub',
-        version:'27.0.0-alpha.18',
+        version:'27.0.0-alpha.19',
         mode:'clinic-lan',
         queue:queue.length,
         cachedPatients:(snapshot.patients || []).length,
