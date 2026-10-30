@@ -188,9 +188,20 @@ export async function handler(event) {
       const id = payload.data.id;
       if (!id) return json(400, { ok: false, error: 'Missing patient id.' });
 
-      // visits, clinical_documents, and appointments cascade from patients.
-      const { error } = await supabase.from('patients').delete().eq('id', id);
-      if (error) throw new Error('patients: ' + error.message);
+      // Delete dependent clinical rows explicitly for predictable behavior,
+      // then remove the patient. Inventory transactions keep history because
+      // their patient_id foreign key is ON DELETE SET NULL.
+      const { error: docsError } = await supabase.from('clinical_documents').delete().eq('patient_id', id);
+      if (docsError) throw new Error('clinical_documents: ' + docsError.message);
+
+      const { error: appointmentsError } = await supabase.from('appointments').delete().eq('patient_id', id);
+      if (appointmentsError) throw new Error('appointments: ' + appointmentsError.message);
+
+      const { error: visitsError } = await supabase.from('visits').delete().eq('patient_id', id);
+      if (visitsError) throw new Error('visits: ' + visitsError.message);
+
+      const { error: patientError } = await supabase.from('patients').delete().eq('id', id);
+      if (patientError) throw new Error('patients: ' + patientError.message);
 
       return json(200, { ok: true, type: payload.type, id });
     }
