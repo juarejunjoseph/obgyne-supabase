@@ -1,4 +1,4 @@
-const CLOUD_DATABASE_CONFIG_VERSION = '27.0.0-alpha.2';
+const CLOUD_DATABASE_CONFIG_VERSION = '27.0.0-alpha.13';
 
 function getCloudProvider() {
   return String((getSettings().cloudProvider || 'supabase')).trim().toLowerCase();
@@ -119,8 +119,19 @@ async function testLocalHubConnection(showAlert = true) {
   try {
     const config = getDatabaseConfig();
     const hubUrl = validateLocalHubUrl(config.localHubUrl);
+    const currentIsHttps = window.location.protocol === 'https:';
+    const hubIsHttp = /^http:\/\//i.test(hubUrl);
+    const sameHubOrigin = window.location.origin === hubUrl;
+
+    if (currentIsHttps && hubIsHttp && !sameHubOrigin) {
+      const message = 'The Netlify portal uses HTTPS, so the browser may block a direct HTTP clinic-LAN test. Open the Local Portal first at ' + hubUrl + ' and run Test Local Hub there.';
+      if (showAlert) alert(message);
+      return { success: false, mixedContent: true, url: hubUrl, message };
+    }
+
+    const healthUrl = sameHubOrigin ? '/health' : hubUrl + '/health';
     const response = await fetchWithTimeout(
-      hubUrl + '/health',
+      healthUrl,
       { method: 'GET', cache: 'no-store', headers: { Accept: 'application/json' } },
       5000
     );
@@ -130,12 +141,32 @@ async function testLocalHubConnection(showAlert = true) {
     let details = {};
     try { details = await response.json(); } catch (error) {}
 
-    if (showAlert) alert('Local Clinic Hub connection successful.');
+    if (showAlert) {
+      alert(
+        'Local Clinic Hub connection successful.\n\n' +
+        'Cached patients: ' + (details.cachedPatients ?? '-') + '\n' +
+        'Cached charts: ' + (details.cachedCharts ?? '-') + '\n' +
+        'Local pending queue: ' + (details.queue ?? 0)
+      );
+    }
     return { success: true, url: hubUrl, details };
   } catch (error) {
     console.warn('Local Clinic Hub connection failed:', error);
-    if (showAlert) alert('Local Clinic Hub connection failed: ' + (error.message || 'Unknown error'));
+    let message = error && error.message ? error.message : 'Unknown error';
+    if (message === 'Failed to fetch' || error instanceof TypeError) {
+      message = 'No Local Hub service was reached. Start it on the clinic host computer with "npm run local-hub", then open the portal using that computer\'s clinic-Wi-Fi IP address on port 8787.';
+    }
+    if (showAlert) alert('Local Clinic Hub connection failed: ' + message);
     throw error;
+  }
+}
+
+function openLocalHubPortal() {
+  try {
+    const hubUrl = validateLocalHubUrl(getDatabaseConfig().localHubUrl);
+    window.open(hubUrl, '_blank', 'noopener');
+  } catch (error) {
+    alert(error.message || 'Local Clinic Hub URL is invalid.');
   }
 }
 
