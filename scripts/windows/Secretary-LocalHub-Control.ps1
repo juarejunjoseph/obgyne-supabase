@@ -5,7 +5,19 @@ $StopScript = Join-Path $PSScriptRoot 'Stop-LocalHub.ps1'
 $StatusScript = Join-Path $PSScriptRoot 'Status-LocalHub.ps1'
 
 function Get-HubHealth {
-  try { return Invoke-RestMethod -Uri 'http://localhost:8787/health' -TimeoutSec 2 } catch { return $null }
+  try { return Invoke-RestMethod -Uri 'http://127.0.0.1:8787/health' -TimeoutSec 2 } catch {
+    try { return Invoke-RestMethod -Uri 'http://localhost:8787/health' -TimeoutSec 2 } catch { return $null }
+  }
+}
+
+function Get-HubProcess {
+  return Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match 'local-hub[\\/]server\.mjs' } |
+    Select-Object -First 1
+}
+
+function Get-Port8787Owner {
+  return Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 }
 
 function Get-LanIp {
@@ -24,16 +36,24 @@ function Show-Header {
   Write-Host '        OB-GYNE CLINIC LOCAL HUB CONTROL' -ForegroundColor Green
   Write-Host '========================================================' -ForegroundColor DarkGreen
   Write-Host ''
+  $hubProcess = Get-HubProcess
+  $portOwner = Get-Port8787Owner
   if ($health) {
-    Write-Host 'SERVER STATUS : RUNNING' -ForegroundColor Green
+    Write-Host 'LOCAL HUB STATUS : RUNNING' -ForegroundColor Green
     Write-Host ('Version       : ' + $health.version)
     Write-Host ('Patients      : ' + $health.cachedPatients)
     Write-Host ('Charts        : ' + $health.cachedCharts)
     Write-Host ('Pending Queue : ' + $health.queue)
     if ($health.lastCloudOkAt) { Write-Host ('Last Cloud OK : ' + $health.lastCloudOkAt) }
     if ($health.lastCloudError) { Write-Host ('Cloud Warning : ' + $health.lastCloudError) -ForegroundColor Yellow }
+  } elseif ($hubProcess) {
+    Write-Host 'LOCAL HUB STATUS : RUNNING (health check unavailable)' -ForegroundColor Yellow
+    Write-Host ('Process PID    : ' + $hubProcess.ProcessId)
+  } elseif ($portOwner) {
+    Write-Host 'LOCAL HUB STATUS : PORT 8787 IN USE' -ForegroundColor Yellow
+    Write-Host ('Port Owner PID : ' + $portOwner.OwningProcess)
   } else {
-    Write-Host 'SERVER STATUS : STOPPED' -ForegroundColor Red
+    Write-Host 'LOCAL HUB STATUS : STOPPED' -ForegroundColor Red
   }
   Write-Host ''
   Write-Host 'This PC        : http://localhost:8787'
