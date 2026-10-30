@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.13';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.16';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -644,6 +644,9 @@ async function downloadOnlineRecords(showAlert = true, replaceLocal = false, qui
 
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 96 : 92, 'Applying Supabase records', `Patients: ${cloudPatients.length} · Charts: ${cloudCharts.length} · Appointments: ${cloudAppointments.length}`);
     if (typeof render === 'function') render();
+    if (typeof buildStaffRecordNotifications === 'function' && typeof showPersistentStaffRecordAttention === 'function') {
+      showPersistentStaffRecordAttention(buildStaffRecordNotifications());
+    }
     if (!quiet && !window.__fullSyncInProgress) completeSyncProgress();
     if (showAlert) alert(`Supabase sync complete. Patients: ${cloudPatients.length}. Charts: ${cloudCharts.length}. Appointments: ${cloudAppointments.length}.`);
     return { patients: cloudPatients.length, charts: cloudCharts.length, appointments: cloudAppointments.length, revision: result.revision || '' };
