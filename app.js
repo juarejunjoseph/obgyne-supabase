@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.2';
+const APP_VERSION = '27.0.0-alpha.3';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -2486,9 +2486,12 @@ function openSystemMenu() {
             <span class="system-menu-icon">⇩</span><span><b>Export Backup</b><small>Download a local JSON backup</small></span>
           </button>
           <button type="button" class="system-menu-btn" onclick="document.getElementById('systemImportFile').click()">
-            <span class="system-menu-icon">⇧</span><span><b>Import Backup</b><small>Restore a JSON backup file</small></span>
+            <span class="system-menu-icon">⇧</span><span><b>Import Backup</b><small>Restore a JSON backup file into this browser</small></span>
           </button>
           <input id="systemImportFile" type="file" accept=".json" hidden onchange="handleImportBackup(this.files[0]); closeModal()">
+          ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); uploadLocalBackupToSupabase()">
+            <span class="system-menu-icon">☁</span><span><b>Complete Import to Supabase</b><small>Upload the restored local patients, charts, appointments, medicines, inventory, and Physical Count records to PostgreSQL</small></span>
+          </button>` : ''}
           <button type="button" class="system-menu-btn danger" onclick="closeModal(); logout()">
             <span class="system-menu-icon">⏻</span><span><b>Logout</b><small>Close the current clinic session</small></span>
           </button>
@@ -2992,9 +2995,116 @@ function listBullets(arr) { return arr && arr.length ? arr.map(x => '○ ' + esc
 function handleImportBackup(file) {
   if (!file) return;
   importBackupFile(file, function (ok, message) {
+    if (ok) {
+      localStorage.setItem('obgyne_last_backup_import_at', new Date().toISOString());
+      alert(message + '\n\nThe backup is now restored on this device. To copy it into Supabase, open Settings and Tools and choose "Complete Import to Supabase".');
+      render();
+      return;
+    }
     alert(message);
-    if (ok) render();
   });
+}
+
+function localMigrationSummary() {
+  const inventory = typeof inventoryBackupData === 'function' ? (inventoryBackupData() || {}) : {};
+  return {
+    patients: getPatients().length,
+    charts: getCharts().length,
+    appointments: getAppointments().length,
+    medicines: Array.isArray(inventory.MedicationLibrary) ? inventory.MedicationLibrary.length : 0,
+    batches: Array.isArray(inventory.MedicineBatches) ? inventory.MedicineBatches.length : 0,
+    physicalCountSessions: Array.isArray(inventory.PhysicalCountSessions) ? inventory.PhysicalCountSessions.length : 0,
+    physicalCountItems: Array.isArray(inventory.PhysicalCountItems) ? inventory.PhysicalCountItems.length : 0
+  };
+}
+
+async function uploadLocalBackupToSupabase() {
+  if (!isAdministrator()) {
+    return alert('Administrator access is required for the initial Supabase import.');
+  }
+
+  if (typeof buildBackupData !== 'function') {
+    return alert('Backup builder is unavailable. Refresh the portal and try again.');
+  }
+
+  const summary = localMigrationSummary();
+  if (!summary.patients && !summary.charts && !summary.medicines) {
+    return alert('No local patient or inventory data was found to upload.');
+  }
+
+  const config = typeof getDatabaseConfig === 'function' ? getDatabaseConfig() : null;
+  if (!config || !config.enabled) {
+    return alert('Enable Cloud Database in Database & Sync before starting the Supabase import.');
+  }
+
+  const confirmed = confirm(
+    'Complete the initial import to Supabase?\n\n' +
+    'Patients: ' + summary.patients + '\n' +
+    'Chart records: ' + summary.charts + '\n' +
+    'Appointments: ' + summary.appointments + '\n' +
+    'Medicines: ' + summary.medicines + '\n' +
+    'Medicine batches: ' + summary.batches + '\n' +
+    'Physical Count sessions: ' + summary.physicalCountSessions + '\n' +
+    'Physical Count rows: ' + summary.physicalCountItems + '\n\n' +
+    'Existing matching IDs in Supabase will be updated, not blindly duplicated.'
+  );
+  if (!confirmed) return;
+
+  const importToken = prompt('Enter the one-time Import Admin Token configured in Netlify:');
+  if (!importToken) return;
+
+  try {
+    setSyncProgress(5, 'Uploading restored database', 'Preparing the local backup for secure server import…');
+    const backup = buildBackupData({ sanitizeForCloud: true });
+
+    const response = await fetch('/.netlify/functions/import-backup', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Import-Token': importToken
+      },
+      body: JSON.stringify(backup)
+    });
+
+    let result = {};
+    try { result = await response.json(); } catch (error) {}
+
+    if (!response.ok || !result.ok) {
+      throw new Error(result.error || ('Import server returned HTTP ' + response.status));
+    }
+
+    setSyncProgress(95, 'Finalizing Supabase import', 'Updating local migration status…');
+
+    const syncedAt = new Date().toISOString();
+    savePatients(getPatients().map(row => Object.assign({}, row, { syncStatus: 'synced', syncedAt })));
+    saveCharts(getCharts().map(row => Object.assign({}, row, { syncStatus: 'synced', syncedAt })));
+    saveAppointments(getAppointments().map(row => Object.assign({}, row, { syncStatus: 'synced', syncedAt })));
+    saveSyncQueue([]);
+    localStorage.setItem(SYNC_KEYS.lastSync, syncedAt);
+    localStorage.setItem('obgyne_last_supabase_import_at', syncedAt);
+
+    completeSyncProgress();
+
+    const counts = result.counts || {};
+    alert(
+      'Supabase import completed successfully.\n\n' +
+      'Patients: ' + (counts.patients || 0) + '\n' +
+      'Visits: ' + (counts.visits || 0) + '\n' +
+      'Clinical documents: ' + (counts.clinical_documents || 0) + '\n' +
+      'Appointments: ' + (counts.appointments || 0) + '\n' +
+      'Medicines: ' + (counts.medications || 0) + '\n' +
+      'Medicine batches: ' + (counts.medicine_batches || 0) + '\n' +
+      'Physical Count sessions: ' + (counts.physical_count_sessions || 0) + '\n' +
+      'Physical Count items: ' + (counts.physical_count_items || 0) + '\n' +
+      'Duplicate Physical Count rows skipped: ' + (result.duplicatePhysicalCountRowsSkipped || 0)
+    );
+    render();
+  } catch (error) {
+    failSyncProgress();
+    console.error('Initial Supabase import failed:', error);
+    alert('Supabase import failed: ' + (error.message || 'Unknown error'));
+  }
 }
 
 function gestationCalc(lmp) {
