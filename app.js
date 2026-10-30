@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.13';
+const APP_VERSION = '27.0.0-alpha.16';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -88,6 +88,8 @@ const DEFAULT_REFERRALS = [
 const REFERRAL_KEY = 'obgyne_referral_directory_v24.1';
 const NOTIFICATION_READ_KEY = 'obgyne_notification_read_v24.1';
 const NOTIFICATION_SEEN_KEY = 'obgyne_notification_seen_v24.1';
+const STAFF_NOTIFICATION_BASELINE_KEY = 'obgyne_staff_notification_baseline_v1';
+const STAFF_NOTIFICATION_ATTENTION_KEY = 'obgyne_staff_notification_attention_v1';
 
 function getReferralDirectory() {
   const saved = readLocal(REFERRAL_KEY, []);
@@ -2400,14 +2402,72 @@ function getReadNotificationIds() { return readLocal(NOTIFICATION_READ_KEY, []);
 function saveReadNotificationIds(ids) { writeLocal(NOTIFICATION_READ_KEY, ids); }
 function markAllNotificationsRead() { saveReadNotificationIds(buildNotifications().map(n => n.id)); state.notificationPanelOpen = false; render(); }
 function toggleNotificationPanel(event) { if (event) event.stopPropagation(); state.notificationPanelOpen = !state.notificationPanelOpen; render(); }
+function isStaffNotificationUser() {
+  try {
+    const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
+    return !!user && String(user.role || '').toLowerCase() === 'staff';
+  } catch (error) {
+    return false;
+  }
+}
+
+function getStaffNotificationBaseline() {
+  let value = localStorage.getItem(STAFF_NOTIFICATION_BASELINE_KEY);
+  if (!value) {
+    value = new Date().toISOString();
+    localStorage.setItem(STAFF_NOTIFICATION_BASELINE_KEY, value);
+  }
+  return value;
+}
+
+function buildStaffRecordNotifications() {
+  if (!isStaffNotificationUser()) return [];
+  const baseline = new Date(getStaffNotificationBaseline()).getTime();
+  if (!Number.isFinite(baseline)) return [];
+
+  const items = [];
+  getPatients().forEach(p => {
+    const created = new Date(p.createdAt || '').getTime();
+    if (!Number.isFinite(created) || created <= baseline) return;
+    items.push({
+      id: 'staff-new-patient-' + p.id + '-' + String(p.createdAt || ''),
+      priority: 'info',
+      title: 'New Patient Record',
+      message: `${p.name || 'Patient'} was added and is ready for staff review.`,
+      patientId: p.id,
+      eventTime: p.createdAt || p.updatedAt || ''
+    });
+  });
+
+  getCharts().map(normalizeChartRecordForDisplay).forEach(chart => {
+    const stamp = chart.updatedAt || chart.createdAt || '';
+    const changed = new Date(stamp).getTime();
+    if (!Number.isFinite(changed) || changed <= baseline) return;
+    const docType = getChartDocumentType(chart) || chart.type || 'Clinical record';
+    items.push({
+      id: 'staff-chart-' + chart.id + '-' + stamp,
+      priority: 'warning',
+      title: 'Clinical Record Saved',
+      message: `${chart.patientName || 'Patient'} · ${templateTitle(docType)} is ready for review/printing.`,
+      patientId: chart.patientId,
+      chartId: chart.id,
+      eventTime: stamp
+    });
+  });
+
+  return items.sort((a,b) => new Date(b.eventTime || 0) - new Date(a.eventTime || 0)).slice(0, 30);
+}
+
 function buildNotifications() {
   const settings = getNotificationSettings();
   const items = [];
   const today = new Date();
   const todayKey = today.toISOString().slice(0, 10);
-  const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 7);
   const charts = getCharts().map(normalizeChartRecordForDisplay);
   const patients = getPatients();
+
+  items.push(...buildStaffRecordNotifications());
+
   if (settings.highRiskAlerts) {
     patients.filter(p => p.patientStatus === 'High Risk Pregnancy').forEach(p => items.push({ id:'highrisk-'+p.id, priority:'critical', title:'High Risk Pregnancy', message:`${p.name} needs closer monitoring.`, patientId:p.id }));
   }
@@ -2430,10 +2490,33 @@ function buildNotifications() {
       else if (threshold && stock.usable <= threshold) items.push({ id:'lowstock-'+medId, priority:'warning', title:'Low Stock', message:`${name} has ${stock.usable} ${m.unit || 'piece'} left. Please restock soon.` });
     });
   }
-  return items.slice(0, 40);
+  return items.slice(0, 50);
 }
+
+function showPersistentStaffRecordAttention(items) {
+  if (!isStaffNotificationUser() || !Array.isArray(items) || !items.length) return;
+  const mount = document.getElementById('toastMount');
+  if (!mount) return;
+  const seen = readLocal(STAFF_NOTIFICATION_ATTENTION_KEY, []);
+  const unseen = items.filter(item => !seen.includes(item.id));
+  if (!unseen.length) return;
+
+  const latest = unseen[0];
+  const id = 'staff-attention-' + Date.now();
+  mount.insertAdjacentHTML('beforeend',
+    `<div id="${id}" class="toast toast-warning">
+      <div class="toast-icon">🔔</div>
+      <div><b>New Staff Notification</b><p>${esc(latest.message)}${unseen.length > 1 ? ` (+${unseen.length - 1} more)` : ''}</p></div>
+      <button type="button" onclick="state.notificationPanelOpen=true; render()">View</button>
+      <button type="button" onclick="document.getElementById('${id}')?.remove()">×</button>
+    </div>`
+  );
+  writeLocal(STAFF_NOTIFICATION_ATTENTION_KEY, seen.concat(unseen.map(item => item.id)).slice(-200));
+}
+
 function notificationPanel(items) {
-  return `<div class="notification-panel" onclick="event.stopPropagation()"><div class="notification-head"><b>Notifications</b><button type="button" class="btn" onclick="markAllNotificationsRead()">Mark all read</button></div>${items.length ? items.map(n => `<div class="notification-item ${n.priority}"><b>${esc(n.title)}</b><p>${esc(n.message)}</p>${n.patientId ? `<button type="button" class="btn btn-small" onclick="openPatient('${n.patientId}'); state.notificationPanelOpen=false;">Open Patient</button>` : ''}</div>`).join('') : '<div class="notification-empty">No important alerts.</div>'}</div>`;
+  const readIds = getReadNotificationIds();
+  return `<div class="notification-panel" onclick="event.stopPropagation()"><div class="notification-head"><b>Notifications</b><button type="button" class="btn" onclick="markAllNotificationsRead()">Mark all read</button></div>${items.length ? items.map(n => `<div class="notification-item ${n.priority} ${readIds.includes(n.id)?'notification-read':''}"><b>${esc(n.title)}</b><p>${esc(n.message)}</p>${n.patientId ? `<button type="button" class="btn btn-small" onclick="openPatient('${n.patientId}'); state.notificationPanelOpen=false;">Open Patient</button>` : ''}</div>`).join('') : '<div class="notification-empty">No important alerts.</div>'}</div>`;
 }
 function showDailyNotificationSummary() {
   const ns = getNotificationSettings();
