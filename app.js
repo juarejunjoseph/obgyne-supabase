@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.10';
+const APP_VERSION = '27.0.0-alpha.11';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -2502,6 +2502,9 @@ function openSystemMenu() {
           <button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
             <span class="system-menu-icon">⇄</span><span><b>Sync Database</b><small>Refresh this device from Supabase and preserve pending local changes</small></span>
           </button>
+          <button type="button" class="system-menu-btn" onclick="openSyncQueueActivity()">
+            <span class="system-menu-icon">☷</span><span><b>Sync Queue & Activity</b><small>View pending records, successful syncs, and recent errors on this device</small></span>
+          </button>
           ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); goView('settings')">
             <span class="system-menu-icon">⚙</span><span><b>Profile / Settings</b><small>User accounts, cloud connection, doctor and print information</small></span>
           </button>` : ''}
@@ -2519,6 +2522,72 @@ function openSystemMenu() {
             <span class="system-menu-icon">⏻</span><span><b>Logout</b><small>Close the current clinic session</small></span>
           </button>
           <div class="system-menu-note">Pending queue: ${queueCount}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function syncQueueItemDetails(item) {
+  const payload = item && item.payload ? item.payload : {};
+  const data = payload.data || {};
+  const label = typeof syncRecordLabel === 'function' ? syncRecordLabel(payload) : (data.name || data.title || data.id || payload.type || 'Record');
+  return {
+    type: String(payload.type || 'record').replace(/_/g, ' '),
+    action: payload.action || '',
+    label,
+    createdAt: item.createdAt || ''
+  };
+}
+
+function openSyncQueueActivity() {
+  const queue = typeof getSyncQueue === 'function' ? getSyncQueue() : [];
+  const activity = typeof getSyncActivity === 'function' ? getSyncActivity() : [];
+
+  const queueRows = queue.length
+    ? queue.map(item => {
+        const info = syncQueueItemDetails(item);
+        return `<tr>
+          <td>${esc(formatDateTime(info.createdAt || ''))}</td>
+          <td>${esc(info.type)}</td>
+          <td>${esc(info.action || 'save')}</td>
+          <td>${esc(info.label)}</td>
+          <td><span class="status-bad">Pending</span></td>
+        </tr>`;
+      }).join('')
+    : '<tr><td colspan="5" class="empty-message">No pending sync items on this device.</td></tr>';
+
+  const activityRows = activity.length
+    ? activity.slice(0,50).map(row => `<tr>
+        <td>${esc(formatDateTime(row.at || ''))}</td>
+        <td>${esc(String(row.type || '').replace(/_/g, ' '))}</td>
+        <td>${esc(row.label || '')}</td>
+        <td>${esc(row.status || '')}</td>
+        <td>${esc(row.message || '')}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="5" class="empty-message">No sync activity recorded yet.</td></tr>';
+
+  document.getElementById('modalMount').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+      <div class="modal" style="width:min(1100px,94vw);max-height:90vh;overflow:auto">
+        <div class="modal-head">
+          <h2>Sync Queue & Activity</h2>
+          <button type="button" class="btn" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="card" style="margin-bottom:14px">
+            <h3 style="margin-top:0">Pending Queue (${queue.length})</h3>
+            <p class="help-text">These are local changes that this browser has not yet received confirmation for from Supabase.</p>
+            <div class="table-wrap"><table class="table"><thead><tr><th>Queued</th><th>Type</th><th>Action</th><th>Record</th><th>Status</th></tr></thead><tbody>${queueRows}</tbody></table></div>
+          </div>
+          <div class="card">
+            <h3 style="margin-top:0">Recent Sync Activity</h3>
+            <p class="help-text">Stored only on this browser for troubleshooting. Up to the latest 100 events are retained.</p>
+            <div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>Type</th><th>Record</th><th>Status</th><th>Message</th></tr></thead><tbody>${activityRows}</tbody></table></div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn" onclick="closeModal()">Close</button>
+          <button type="button" class="btn btn-primary" onclick="closeModal(); syncDatabaseNow()">Sync Now</button>
         </div>
       </div>
     </div>`;
