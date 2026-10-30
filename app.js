@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.6';
+const APP_VERSION = '27.0.0-alpha.7';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -1979,10 +1979,16 @@ function settingsScreen() {
 
       <div style="margin-top:16px;padding:14px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#f8fafc">
         <h3 style="margin:0 0 6px;font-size:15px">One-Time Device Authorization</h3>
-        <p class="help-text" style="margin:0 0 10px">Enter the clinic Sync Authorization Token once on this computer. After authorization, this browser can automatically sync with Supabase when the system opens. The token is not saved in the portal.</p>
-        <div class="field">
-          <label>Sync Authorization Token</label>
-          <input id="set_syncAuthorizationToken" type="password" value="" placeholder="Enter one-time clinic token" autocomplete="new-password">
+        <p class="help-text" style="margin:0 0 10px">Authorize this computer once for automatic Supabase sync. Enter the clinic Sync Authorization Token and your current administrator password. Neither value is saved in the portal.</p>
+        <div class="form-grid">
+          <div class="field">
+            <label>Sync Authorization Token</label>
+            <input id="set_syncAuthorizationToken" type="password" value="" placeholder="Enter one-time clinic token" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label>Current User Password</label>
+            <input id="set_syncAuthorizationPassword" type="password" value="" placeholder="Enter your login password" autocomplete="current-password">
+          </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <button type="button" class="btn btn-success" onclick="authorizeSupabaseSyncFromSettings()">Authorize This Device</button>
