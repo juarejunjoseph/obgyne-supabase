@@ -2519,9 +2519,27 @@ async function syncDatabaseNow() {
     await fullTwoWaySync(true);
     render();
   } catch (error) {
+    const message = String(error && error.message ? error.message : error);
+
+    if (/Sync authorization required/i.test(message) && typeof authorizeSupabaseSyncSession === 'function') {
+      const authorized = await authorizeSupabaseSyncSession(true);
+      if (!authorized) return;
+
+      try {
+        await fullTwoWaySync(true);
+        render();
+        return;
+      } catch (retryError) {
+        failSyncProgress();
+        console.error('Database sync retry failed:', retryError);
+        alert('Database sync failed after authorization: ' + (retryError.message || 'Unknown error'));
+        return;
+      }
+    }
+
     failSyncProgress();
     console.error('Database sync failed:', error);
-    alert('Database sync failed: ' + (error.message || 'Unknown error'));
+    alert('Database sync failed: ' + message);
   }
 }
 
