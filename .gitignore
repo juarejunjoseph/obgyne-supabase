@@ -1,0 +1,29 @@
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Netlify local state
+.netlify/
+
+# Supabase CLI local/temp state
+supabase/.temp/
+supabase/.branches/
+
+# Node tooling if added later
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Clinic data exports / backups - NEVER commit patient data
+obgyne-backup-*.json
+*patient-backup*.json
+*clinic-backup*.json
+backups/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
