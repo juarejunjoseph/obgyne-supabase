@@ -15,7 +15,12 @@ const QUEUE_FILE = path.join(DATA_DIR, 'queue.json');
 const PORT = Number(process.env.LOCAL_HUB_PORT || 8787);
 const HOST = process.env.LOCAL_HUB_HOST || '0.0.0.0';
 const NETLIFY_ORIGIN = String(process.env.NETLIFY_ORIGIN || 'https://obgyne-patient-portalv2.netlify.app').replace(/\/+$/, '');
-const IMPORT_ADMIN_TOKEN = String(process.env.IMPORT_ADMIN_TOKEN || '').trim();
+const IMPORT_ADMIN_TOKEN = String(
+  process.env.IMPORT_ADMIN_TOKEN ||
+  process.env.INITIATE_ADMIN_TOKEN ||
+  process.env.Initiate_admin_token ||
+  ''
+).trim();
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -225,7 +230,9 @@ const server = http.createServer(async (req, res) => {
         cachedPatients:(snapshot.patients || []).length,
         cachedCharts:(snapshot.charts || []).length,
         lastCloudOkAt,
-        lastCloudError
+        lastCloudError,
+        tokenConfigured: Boolean(IMPORT_ADMIN_TOKEN),
+        cloudAuthorizationReady: Boolean(IMPORT_ADMIN_TOKEN && !lastCloudError)
       });
     }
 
