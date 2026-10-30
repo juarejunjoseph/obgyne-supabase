@@ -27,13 +27,58 @@ if (-not (Test-Path $EnvFile)) {
   Set-Content -Path $EnvFile -Value $envLines -Encoding utf8
   & icacls $EnvFile /inheritance:r /grant:r ($env:USERNAME + ':(R,W)') 'Administrators:(F)' 'SYSTEM:(F)' | Out-Null
 } else {
-  Write-Host '[2/6] Existing .env found. Keeping current configuration.'
+  Write-Host '[2/7] Existing .env found. Checking Local Hub token configuration.'
+  $lines = Get-Content $EnvFile
+  $tokenLine = $lines | Where-Object { $_ -match '^(IMPORT_ADMIN_TOKEN|INITIATE_ADMIN_TOKEN|Initiate_admin_token)=' } | Select-Object -First 1
+
+  if ($tokenLine) {
+    $token = ($tokenLine -split '=',2)[1].Trim()
+  } else {
+    $token = ''
+  }
+
+  if ([string]::IsNullOrWhiteSpace($token)) {
+    $secure = Read-Host 'Enter the same IMPORT_ADMIN_TOKEN configured in Netlify' -AsSecureString
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try { $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+  }
+
+  if ([string]::IsNullOrWhiteSpace($token)) { throw 'Sync Authorization Token cannot be empty.' }
+
+  $normalized = @()
+  $tokenWritten = $false
+  foreach ($line in $lines) {
+    if ($line -match '^(IMPORT_ADMIN_TOKEN|INITIATE_ADMIN_TOKEN|Initiate_admin_token)=') {
+      if (-not $tokenWritten) {
+        $normalized += ('IMPORT_ADMIN_TOKEN=' + $token)
+        $tokenWritten = $true
+      }
+    } else {
+      $normalized += $line
+    }
+  }
+  if (-not $tokenWritten) { $normalized += ('IMPORT_ADMIN_TOKEN=' + $token) }
+  if (-not ($normalized -match '^NETLIFY_ORIGIN=')) { $normalized += 'NETLIFY_ORIGIN=https://obgyne-patient-portalv2.netlify.app' }
+  if (-not ($normalized -match '^LOCAL_HUB_PORT=')) { $normalized += 'LOCAL_HUB_PORT=8787' }
+  if (-not ($normalized -match '^LOCAL_HUB_HOST=')) { $normalized += 'LOCAL_HUB_HOST=0.0.0.0' }
+
+  Set-Content -Path $EnvFile -Value $normalized -Encoding utf8
 }
-Write-Host '[3/6] Creating Windows Firewall rule for TCP 8787...'
+Write-Host '[3/7] Validating Sync Authorization Token with Netlify...'
+try {
+  $body = @{ action = 'authorize'; token = $token } | ConvertTo-Json -Compress
+  $response = Invoke-WebRequest -Uri 'https://obgyne-patient-portalv2.netlify.app/.netlify/functions/sync-snapshot' -Method POST -ContentType 'application/json' -Body $body -TimeoutSec 15 -UseBasicParsing
+  if ($response.StatusCode -ne 200) { throw ('HTTP ' + $response.StatusCode) }
+  Write-Host 'Token accepted by Netlify.' -ForegroundColor Green
+} catch {
+  throw 'The Sync Authorization Token was not accepted by Netlify. Check the current IMPORT_ADMIN_TOKEN in Netlify and run the installer again.'
+}
+
+Write-Host '[4/7] Creating Windows Firewall rule for TCP 8787...'
 $ruleName = 'OB-Gyne Clinic Local Hub TCP 8787'
 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
 New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort 8787 -Action Allow -Profile Private | Out-Null
-Write-Host '[4/6] Registering Local Hub to start automatically when this Windows user logs in...'
+Write-Host '[5/7] Registering Local Hub to start automatically when this Windows user logs in...'
 $taskName = 'OBGyne Clinic Local Hub'
 $startScript = Join-Path $RepoRoot 'scripts\windows\Start-LocalHub.ps1'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $startScript + '"')
@@ -41,7 +86,7 @@ $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
-Write-Host '[5/7] Creating desktop shortcut for the Secretary control console...'
+Write-Host '[6/7] Creating desktop shortcut for the Secretary control console...'
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shortcutPath = Join-Path $desktop 'OB-Gyne Local Hub Control.lnk'
 $targetCmd = Join-Path $RepoRoot 'scripts\windows\Secretary-LocalHub-Control.cmd'
@@ -51,10 +96,10 @@ $shortcut.TargetPath = $targetCmd
 $shortcut.WorkingDirectory = $RepoRoot
 $shortcut.Description = 'OB-Gyne Clinic Local Hub Control'
 $shortcut.Save()
-Write-Host '[6/7] Starting Local Hub now...'
+Write-Host '[7/8] Starting Local Hub now...'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $startScript
 Start-Sleep -Seconds 2
-Write-Host '[7/7] Testing Local Hub...'
+Write-Host '[8/8] Testing Local Hub...'
 try {
   $health = Invoke-RestMethod -Uri 'http://localhost:8787/health' -TimeoutSec 5
   Write-Host 'Local Hub is RUNNING.' -ForegroundColor Green
