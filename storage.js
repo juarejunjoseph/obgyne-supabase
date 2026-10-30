@@ -103,19 +103,34 @@ function createId(prefix) {
   return prefix + '-' + Date.now() + '-' + Math.random().toString(16).slice(2, 8).toUpperCase();
 }
 
-function exportBackup() {
-  const backup = {
+function buildBackupData(options = {}) {
+  const sanitizeForCloud = options.sanitizeForCloud === true;
+  const settings = Object.assign({}, getSettings());
+
+  if (sanitizeForCloud) {
+    delete settings.supabaseAnonKey;
+    delete settings.appsScriptUrl;
+    delete settings.onlineSync;
+    delete settings.password;
+  }
+
+  return {
     app: 'OB-Gyne Patient Management Portal',
-    version: 'simple-ui-v27.0.0-alpha.2',
+    version: 'simple-ui-v27.0.0-alpha.3',
     exportedAt: new Date().toISOString(),
-    settings: getSettings(),
+    settings,
     patients: getPatients(),
     charts: getCharts(),
+    appointments: getAppointments(),
     syncQueue: getSyncQueue(),
     inventory: typeof inventoryBackupData === 'function' ? inventoryBackupData() : null,
     users: typeof getUsers === 'function' ? getUsers() : [],
     currentUser: typeof getCurrentUser === 'function' ? getCurrentUser() : null
   };
+}
+
+function exportBackup() {
+  const backup = buildBackupData();
 
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -134,6 +149,7 @@ function importBackupFile(file, callback) {
       if (data.settings) saveSettings(data.settings);
       if (Array.isArray(data.patients)) savePatients(data.patients);
       if (Array.isArray(data.charts)) saveCharts(data.charts);
+      if (Array.isArray(data.appointments)) saveAppointments(data.appointments);
       if (Array.isArray(data.syncQueue)) saveSyncQueue(data.syncQueue);
       if (data.inventory && typeof importInventoryBackup === 'function') importInventoryBackup(data.inventory);
       if (Array.isArray(data.users) && typeof saveUsers === 'function') saveUsers(data.users);
