@@ -423,19 +423,40 @@ function requestJsonp(action = 'download', timeoutMs = 30000) {
 async function authorizeSupabaseSyncSession(showAlert = true) {
   const token = prompt('Enter the Import Admin Token once to authorize this device for automatic Supabase sync:');
   if (!token) return false;
+
   const response = await fetch('/.netlify/functions/sync-snapshot', {
     method: 'POST',
     cache: 'no-store',
-    credentials: 'same-origin',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'authorize', token })
   });
+
   let result = {};
   try { result = await response.json(); } catch (error) {}
+
   if (!response.ok || !result.ok) {
+    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
     if (showAlert) alert('Sync authorization failed: ' + (result.error || ('HTTP ' + response.status)));
     return false;
   }
+
+  localStorage.setItem('obgyne_supabase_sync_authorized_v1', new Date().toISOString());
+
+  // Verify that the browser actually retained the secure sync cookie.
+  const verify = await fetch('/.netlify/functions/sync-snapshot?mode=ping&_=auth', {
+    method: 'GET',
+    cache: 'no-store',
+    credentials: 'include',
+    headers: { Accept: 'application/json' }
+  });
+
+  if (!verify.ok) {
+    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
+    if (showAlert) alert('Sync authorization was accepted, but the browser did not retain the secure session. Refresh the site and try again.');
+    return false;
+  }
+
   if (showAlert) alert('This device is now authorized for automatic Supabase sync.');
   return true;
 }
@@ -444,13 +465,16 @@ async function requestSupabaseSnapshot(mode = 'full', allowAuthorize = false) {
   const response = await fetch('/.netlify/functions/sync-snapshot?mode=' + encodeURIComponent(mode), {
     method: 'GET',
     cache: 'no-store',
-    credentials: 'same-origin',
+    credentials: 'include',
     headers: { Accept: 'application/json' }
   });
 
-  if (response.status === 401 && allowAuthorize) {
-    const authorized = await authorizeSupabaseSyncSession(false);
-    if (authorized) return requestSupabaseSnapshot(mode, false);
+  if (response.status === 401) {
+    localStorage.removeItem('obgyne_supabase_sync_authorized_v1');
+    if (allowAuthorize) {
+      const authorized = await authorizeSupabaseSyncSession(false);
+      if (authorized) return requestSupabaseSnapshot(mode, false);
+    }
   }
 
   let result = {};
