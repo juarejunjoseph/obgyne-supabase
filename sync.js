@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.1';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.2';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
