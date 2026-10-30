@@ -50,6 +50,29 @@ function saveSyncQueue(queue) {
   localStorage.setItem(SYNC_KEYS.queue, JSON.stringify(Array.isArray(queue) ? queue : []));
 }
 
+function isLegacySystemMedicationQueueItem(item) {
+  const payload = item && item.payload ? item.payload : {};
+  if (payload.type !== 'inventory_record' || !payload.data) return false;
+  if (payload.data.collection !== 'MedicationLibrary') return false;
+  const record = payload.data.record || {};
+  const medicineId = String(record.medicineId || '');
+  const createdBy = String(record.createdBy || '');
+  const updatedBy = String(record.updatedBy || '');
+  return /^MED-\d{4}$/.test(medicineId) &&
+    ['System','RX Prescription Medicine Library','Doctor-approved Medicine Library'].some(source =>
+      createdBy === source || updatedBy === source
+    );
+}
+
+function cleanupLegacySystemQueue() {
+  const queue = getSyncQueue();
+  const cleaned = queue.filter(item => !isLegacySystemMedicationQueueItem(item));
+  if (cleaned.length !== queue.length) {
+    saveSyncQueue(cleaned);
+  }
+  return queue.length - cleaned.length;
+}
+
 function addToSyncQueue(payload) {
   if (!payload || !payload.type || !payload.data) return;
 
@@ -209,6 +232,7 @@ async function syncPendingRecords(showAlert = false) {
     return { sent: 0, remaining: getSyncQueue().length };
   }
 
+  cleanupLegacySystemQueue();
   const queue = getSyncQueue();
   if (!queue.length) {
     if (showAlert) alert('No pending local records to upload.');
@@ -743,6 +767,9 @@ function updateQueueIndicators() {
   const progressQueue = document.getElementById('syncProgressQueue');
   if (progressQueue) progressQueue.textContent = String(count);
 }
+
+cleanupLegacySystemQueue();
+updateQueueIndicators();
 
 window.addEventListener('online', () => {
   updateQueueIndicators();
