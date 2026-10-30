@@ -2705,12 +2705,29 @@ function savePatient(id = '', initialVisit = false) {
 }
 
 function deletePatient(id) {
-  if (!confirm('Delete this patient locally?')) return;
+  const patient = getPatients().find(p => p.id === id);
+  if (!patient) return alert('Patient record was not found.');
+
+  if (!confirm('Delete this patient?\n\nWhen online, this will also remove the patient and related visits, clinical documents, and appointments from Supabase.\n\nThis action cannot be undone.')) return;
+
   savePatients(getPatients().filter(p => p.id !== id));
   saveCharts(getCharts().filter(c => c.patientId !== id));
+  saveAppointments(getAppointments().filter(a => a.patientId !== id));
+
+  addToSyncQueue({
+    type: 'patient_delete',
+    action: 'delete',
+    data: {
+      id: patient.id,
+      name: patient.name || '',
+      deletedAt: new Date().toISOString()
+    }
+  });
+
   state.activePatientId = '';
   state.view = 'patients';
   render();
+  toast('Patient deleted locally. Cloud deletion will sync automatically when online.', 'success');
 }
 
 function openPrintPreview() {
