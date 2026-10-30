@@ -323,23 +323,32 @@ async function fullTwoWaySync(showAlert = true) {
 
   window.__fullSyncInProgress = true;
   try {
-    setSyncProgress(8, 'Syncing with Supabase', 'Checking for pending local changes…');
+    setSyncProgress(5, 'Syncing with Supabase', 'Checking for pending local changes…');
 
-    // Record-level upload adapter is still being completed. Preserve local pending
-    // rows during merge so they are never overwritten by the cloud snapshot.
+    let uploadResult = { sent: 0, remaining: getSyncQueue().length };
+    if (getSyncQueue().length) {
+      setSyncProgress(15, 'Uploading local changes', 'Sending pending records to Supabase…');
+      uploadResult = await syncPendingRecords(false);
+    }
+
+    setSyncProgress(65, 'Refreshing from Supabase', 'Downloading the latest shared clinic data…');
     const pulled = await downloadOnlineRecords(false, false, true, showAlert);
+
     localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
     completeSyncProgress();
+
     if (showAlert) {
       alert(
         'Database sync completed.\n\n' +
+        'Uploaded local changes: ' + uploadResult.sent + '\n' +
+        'Pending local changes: ' + uploadResult.remaining + '\n' +
         'Patients from Supabase: ' + pulled.patients + '\n' +
         'Charts from Supabase: ' + pulled.charts + '\n' +
-        'Appointments from Supabase: ' + pulled.appointments + '\n' +
-        'Pending local changes preserved: ' + getSyncQueue().length
+        'Appointments from Supabase: ' + pulled.appointments
       );
     }
-    return pulled;
+
+    return { ...pulled, uploaded: uploadResult.sent, pending: uploadResult.remaining };
   } finally {
     window.__fullSyncInProgress = false;
   }
