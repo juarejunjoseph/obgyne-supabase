@@ -1,0 +1,62 @@
+#requires -RunAsAdministrator
+$ErrorActionPreference = 'Stop'
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Set-Location $RepoRoot
+Write-Host ''
+Write-Host 'OB-Gyne Clinic Local Hub - Windows Installer' -ForegroundColor Cyan
+Write-Host ('Repository: ' + $RepoRoot)
+Write-Host ''
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Node.js is not installed. Install Node.js LTS, then run this installer again.' }
+if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw 'npm was not found. Reinstall Node.js LTS with npm enabled.' }
+Write-Host '[1/6] Installing Node dependencies...'
+& npm install
+if ($LASTEXITCODE -ne 0) { throw 'npm install failed.' }
+$EnvFile = Join-Path $RepoRoot '.env'
+if (-not (Test-Path $EnvFile)) {
+  Write-Host '[2/6] Creating Local Hub configuration...'
+  $secure = Read-Host 'Paste the same IMPORT_ADMIN_TOKEN configured in Netlify' -AsSecureString
+  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+  try { $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+  if ([string]::IsNullOrWhiteSpace($token)) { throw 'IMPORT_ADMIN_TOKEN cannot be empty.' }
+  $envLines = @(
+    ('IMPORT_ADMIN_TOKEN=' + $token),
+    'NETLIFY_ORIGIN=https://obgyne-patient-portalv2.netlify.app',
+    'LOCAL_HUB_PORT=8787',
+    'LOCAL_HUB_HOST=0.0.0.0'
+  )
+  Set-Content -Path $EnvFile -Value $envLines -Encoding utf8
+  & icacls $EnvFile /inheritance:r /grant:r ($env:USERNAME + ':(R,W)') 'Administrators:(F)' 'SYSTEM:(F)' | Out-Null
+} else {
+  Write-Host '[2/6] Existing .env found. Keeping current configuration.'
+}
+Write-Host '[3/6] Creating Windows Firewall rule for TCP 8787...'
+$ruleName = 'OB-Gyne Clinic Local Hub TCP 8787'
+Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort 8787 -Action Allow -Profile Private | Out-Null
+Write-Host '[4/6] Registering Local Hub to start automatically when this Windows user logs in...'
+$taskName = 'OBGyne Clinic Local Hub'
+$startScript = Join-Path $RepoRoot 'scripts\windows\Start-LocalHub.ps1'
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $startScript + '"')
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+Write-Host '[5/6] Starting Local Hub now...'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $startScript
+Start-Sleep -Seconds 2
+Write-Host '[6/6] Testing Local Hub...'
+try {
+  $health = Invoke-RestMethod -Uri 'http://localhost:8787/health' -TimeoutSec 5
+  Write-Host 'Local Hub is RUNNING.' -ForegroundColor Green
+  Write-Host ('Cached Patients: ' + $health.cachedPatients)
+  Write-Host ('Pending Local Queue: ' + $health.queue)
+} catch {
+  Write-Host 'Local Hub installed, but the health test did not respond yet.' -ForegroundColor Yellow
+}
+$lanIp = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'Wi-Fi' -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '169.254*' } | Select-Object -First 1 -ExpandProperty IPAddress)
+Write-Host ''
+Write-Host 'Installation complete.' -ForegroundColor Green
+Write-Host 'Local portal on this PC: http://localhost:8787'
+if ($lanIp) { Write-Host ('Clinic Wi-Fi portal: http://' + $lanIp + ':8787') }
+Write-Host ('Windows Task: ' + $taskName)
+Write-Host 'The Local Hub will start automatically when this Windows user logs in.'
