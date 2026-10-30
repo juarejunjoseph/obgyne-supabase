@@ -2476,8 +2476,8 @@ function openSystemMenu() {
           <button type="button" class="btn" onclick="closeModal()">×</button>
         </div>
         <div class="modal-body system-menu-list">
-          <button type="button" class="system-menu-btn" onclick="closeModal(); goView('settings')">
-            <span class="system-menu-icon">⇄</span><span><b>Database & Sync</b><small>Configure PostgreSQL, Realtime, and the optional clinic local hub</small></span>
+          <button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
+            <span class="system-menu-icon">⇄</span><span><b>Sync Database</b><small>Upload local changes and refresh data from Supabase</small></span>
           </button>
           ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); goView('settings')">
             <span class="system-menu-icon">⚙</span><span><b>Profile / Settings</b><small>User accounts, cloud connection, doctor and print information</small></span>
@@ -2499,6 +2499,50 @@ function openSystemMenu() {
         </div>
       </div>
     </div>`;
+}
+
+async function syncDatabaseNow() {
+  if (typeof testDatabaseConnection !== 'function') {
+    return alert('Supabase connection tools are unavailable. Refresh the portal and try again.');
+  }
+
+  const config = typeof getDatabaseConfig === 'function' ? getDatabaseConfig() : null;
+  if (!config || !config.enabled) {
+    return alert('Cloud Database is not enabled. Open Profile / Settings and enable Supabase first.');
+  }
+
+  try {
+    setSyncProgress(5, 'Checking Supabase', 'Verifying the cloud database connection…');
+    await testDatabaseConnection(false);
+
+    const queue = typeof getSyncQueue === 'function' ? getSyncQueue() : [];
+    if (queue.length && typeof syncPendingRecords === 'function' && typeof isOnlineSyncEnabled === 'function' && isOnlineSyncEnabled()) {
+      setSyncProgress(25, 'Uploading changes', 'Sending pending local changes to Supabase…');
+      await syncPendingRecords(false);
+    }
+
+    setSyncProgress(65, 'Refreshing database', 'Checking for the latest Supabase data…');
+
+    if (typeof checkForCloudChanges === 'function') {
+      await checkForCloudChanges(true);
+    }
+
+    localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
+    completeSyncProgress();
+    render();
+
+    const remaining = typeof getSyncQueue === 'function' ? getSyncQueue().length : 0;
+    alert(
+      'Database sync completed.\n\n' +
+      'Supabase connection: OK\n' +
+      'Pending local changes: ' + remaining + '\n\n' +
+      'Note: record-by-record PostgreSQL sync is still being completed for all modules; the initial database import remains available under Settings and Tools.'
+    );
+  } catch (error) {
+    failSyncProgress();
+    console.error('Database sync failed:', error);
+    alert('Database sync failed: ' + (error.message || 'Unknown error'));
+  }
 }
 
 function openPatientModal(id = '', initialVisit = false) {
