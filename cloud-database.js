@@ -1,4 +1,4 @@
-const CLOUD_DATABASE_CONFIG_VERSION = '27.0.0-alpha.1';
+const CLOUD_DATABASE_CONFIG_VERSION = '27.0.0-alpha.2';
 
 function getCloudProvider() {
   return String((getSettings().cloudProvider || 'supabase')).trim().toLowerCase();
@@ -64,13 +64,12 @@ async function testDatabaseConnection(showAlert = true) {
   try {
     const config = validateSupabaseConfig();
     const response = await fetchWithTimeout(
-      config.projectUrl + '/rest/v1/',
+      config.projectUrl + '/rest/v1/patients?select=id&limit=1',
       {
         method: 'GET',
         cache: 'no-store',
         headers: {
           apikey: config.publicKey,
-          Authorization: 'Bearer ' + config.publicKey,
           Accept: 'application/json'
         }
       },
@@ -89,7 +88,11 @@ async function testDatabaseConnection(showAlert = true) {
     return { success: true, provider: 'supabase', status: response.status };
   } catch (error) {
     console.error('Cloud database connection failed:', error);
-    if (showAlert) alert('Cloud database connection failed: ' + (error.message || 'Unknown error'));
+    let message = error && error.message ? error.message : 'Unknown error';
+    if (message === 'Failed to fetch' || error instanceof TypeError) {
+      message = 'Browser could not reach Supabase. Check the Netlify Content-Security-Policy, the Project URL, internet/DNS access, and then redeploy the latest main branch.';
+    }
+    if (showAlert) alert('Cloud database connection failed: ' + message);
     throw error;
   }
 }
