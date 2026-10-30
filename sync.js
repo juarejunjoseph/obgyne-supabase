@@ -420,9 +420,12 @@ function requestJsonp(action = 'download', timeoutMs = 30000) {
   });
 }
 
-async function authorizeSupabaseSyncSession(showAlert = true) {
-  const token = prompt('Enter the Import Admin Token once to authorize this device for automatic Supabase sync:');
-  if (!token) return false;
+async function authorizeSupabaseSyncSession(showAlert = true, tokenOverride = '') {
+  const token = String(tokenOverride || '').trim();
+  if (!token) {
+    if (showAlert) alert('Enter the Sync Authorization Token in Profile / Settings → Database & Sync, then click Authorize This Device.');
+    return false;
+  }
 
   const response = await fetch('/.netlify/functions/sync-snapshot', {
     method: 'POST',
@@ -459,6 +462,41 @@ async function authorizeSupabaseSyncSession(showAlert = true) {
 
   if (showAlert) alert('This device is now authorized for automatic Supabase sync.');
   return true;
+}
+
+async function authorizeSupabaseSyncFromSettings() {
+  const input = document.getElementById('set_syncAuthorizationToken');
+  const status = document.getElementById('syncAuthorizationStatus');
+  const token = input ? input.value.trim() : '';
+
+  if (!token) {
+    if (status) {
+      status.textContent = 'Enter the one-time authorization token first.';
+      status.className = 'status-bad';
+    }
+    return;
+  }
+
+  if (status) {
+    status.textContent = 'Authorizing this device…';
+    status.className = '';
+  }
+
+  const ok = await authorizeSupabaseSyncSession(false, token);
+
+  if (ok) {
+    if (input) input.value = '';
+    if (status) {
+      status.textContent = 'Authorized. Automatic Supabase sync is enabled on this browser.';
+      status.className = 'status-ok';
+    }
+    setTimeout(() => {
+      if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
+    }, 300);
+  } else if (status) {
+    status.textContent = 'Authorization failed. Check the token and try again.';
+    status.className = 'status-bad';
+  }
 }
 
 async function requestSupabaseSnapshot(mode = 'full', allowAuthorize = false) {
