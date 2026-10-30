@@ -81,7 +81,7 @@ New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -Loc
 Write-Host '[5/7] Registering Local Hub to start automatically when this Windows user logs in...'
 $taskName = 'OBGyne Clinic Local Hub'
 $startScript = Join-Path $RepoRoot 'scripts\windows\Start-LocalHub.ps1'
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $startScript + '"')
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $startScript + '" -Startup')
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
