@@ -184,6 +184,18 @@ export async function handler(event) {
       return json(200, { ok: true, type: payload.type, id: payload.data.id });
     }
 
+    if (payload.type === 'patient_delete' && payload.action === 'delete') {
+      const id = payload.data.id;
+      if (!id) return json(400, { ok: false, error: 'Missing patient id.' });
+
+      // visits, clinical_documents, and appointments cascade from patients.
+      const { error } = await supabase.from('patients').delete().eq('id', id);
+      if (error) throw new Error('patients: ' + error.message);
+
+      return json(200, { ok: true, type: payload.type, id });
+    }
+
+
     if (payload.type === 'chart' && payload.action === 'save') {
       const chart = payload.data;
 
