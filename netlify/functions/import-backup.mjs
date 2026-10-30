@@ -74,8 +74,13 @@ function mapBackup(backup) {
     updated_at: timestamp(p.updatedAt) || timestamp(p.createdAt) || timestamp(backup.exportedAt)
   }));
 
+  const patientIds = new Set(patients.map(p => p.id).filter(Boolean));
+
   const charts = backup.charts || [];
   const visitMap = new Map();
+  let orphanVisitsSkipped = 0;
+  let orphanDocumentsSkipped = 0;
+  let orphanAppointmentsSkipped = 0;
 
   for (const chart of charts) {
     const type = chart.type || chart.documentType || '';
@@ -83,6 +88,10 @@ function mapBackup(backup) {
     const data = chart.data || {};
     const visitId = chart.visitId || data.visitId || chart.id;
     if (!visitId || !chart.patientId) continue;
+    if (!patientIds.has(chart.patientId)) {
+      orphanVisitsSkipped += 1;
+      continue;
+    }
     visitMap.set(visitId, {
       id: visitId,
       patient_id: chart.patientId,
@@ -101,6 +110,10 @@ function mapBackup(backup) {
     const data = chart.data || {};
     const visitId = chart.visitId || data.visitId;
     if (!visitId || visitMap.has(visitId) || !chart.patientId) continue;
+    if (!patientIds.has(chart.patientId)) {
+      orphanVisitsSkipped += 1;
+      continue;
+    }
     visitMap.set(visitId, {
       id: visitId,
       patient_id: chart.patientId,
@@ -137,7 +150,15 @@ function mapBackup(backup) {
         updated_at: timestamp(chart.updatedAt) || timestamp(chart.createdAt) || timestamp(backup.exportedAt)
       };
     })
-    .filter(d => d.id && d.patient_id);
+    .filter(d => {
+      if (!d.id || !d.patient_id) return false;
+      if (!patientIds.has(d.patient_id)) {
+        orphanDocumentsSkipped += 1;
+        return false;
+      }
+      if (d.visit_id && !visitMap.has(d.visit_id)) d.visit_id = null;
+      return true;
+    });
 
   const appointments = (backup.appointments || []).map(a => ({
     id: a.id,
@@ -150,7 +171,14 @@ function mapBackup(backup) {
     created_by: nullable(a.createdBy),
     created_at: timestamp(a.createdAt) || timestamp(backup.exportedAt),
     updated_at: timestamp(a.updatedAt) || timestamp(a.createdAt) || timestamp(backup.exportedAt)
-  })).filter(a => a.id && a.patient_id && a.appointment_date);
+  })).filter(a => {
+    if (!a.id || !a.patient_id || !a.appointment_date) return false;
+    if (!patientIds.has(a.patient_id)) {
+      orphanAppointmentsSkipped += 1;
+      return false;
+    }
+    return true;
+  });
 
   const inventory = backup.inventory || {};
 
@@ -381,7 +409,8 @@ function mapBackup(backup) {
   return {
     patients, visits, clinicalDocuments, appointments, medications, medicineBatches,
     countSessions, physicalCountItems, inventoryAdjustments, inventoryTransactions,
-    auditEvents, clinicUsers, clinicSettings, duplicatePhysicalCountRowsSkipped
+    auditEvents, clinicUsers, clinicSettings, duplicatePhysicalCountRowsSkipped,
+    orphanVisitsSkipped, orphanDocumentsSkipped, orphanAppointmentsSkipped
   };
 }
 
@@ -463,7 +492,10 @@ export async function handler(event) {
       source_version: backup.version || null,
       exported_at: timestamp(backup.exportedAt),
       counts,
-      notes: 'Administrator initiated import from restored local portal data. Duplicate Physical Count rows skipped: ' + data.duplicatePhysicalCountRowsSkipped
+      notes: 'Administrator initiated import from restored local portal data. Duplicate Physical Count rows skipped: ' + data.duplicatePhysicalCountRowsSkipped +
+        '; orphan visits skipped: ' + data.orphanVisitsSkipped +
+        '; orphan clinical documents skipped: ' + data.orphanDocumentsSkipped +
+        '; orphan appointments skipped: ' + data.orphanAppointmentsSkipped
     });
     if (importLogError) throw new Error('migration_imports: ' + importLogError.message);
 
@@ -471,6 +503,9 @@ export async function handler(event) {
       ok: true,
       counts,
       duplicatePhysicalCountRowsSkipped: data.duplicatePhysicalCountRowsSkipped,
+      orphanVisitsSkipped: data.orphanVisitsSkipped,
+      orphanDocumentsSkipped: data.orphanDocumentsSkipped,
+      orphanAppointmentsSkipped: data.orphanAppointmentsSkipped,
       message: 'Imported local portal data to Supabase successfully.'
     });
   } catch (error) {
