@@ -47,12 +47,30 @@ let cloudCookie = '';
 let lastCloudOkAt = '';
 let lastCloudError = '';
 let flushing = false;
+const eventClients = new Set();
 
 const sha256 = value => crypto.createHash('sha256').update(String(value || '')).digest('hex');
 const localSessionValue = IMPORT_ADMIN_TOKEN ? sha256(IMPORT_ADMIN_TOKEN) : '';
 
 function saveSnapshot() { writeJson(SNAPSHOT_FILE, snapshot); }
 function saveQueue() { writeJson(QUEUE_FILE, queue); }
+
+function broadcastLocalChange(reason = 'change') {
+  const payload = JSON.stringify({
+    type: 'snapshot-changed',
+    reason,
+    revision: snapshot.revision || '',
+    at: new Date().toISOString()
+  });
+  for (const res of eventClients) {
+    try {
+      res.write('event: change\n');
+      res.write('data: ' + payload + '\n\n');
+    } catch (error) {
+      eventClients.delete(res);
+    }
+  }
+}
 
 function parseCookies(header='') {
   const out = {};
@@ -116,6 +134,7 @@ function applyPayloadToSnapshot(payload) {
 
   snapshot.revision = new Date().toISOString();
   saveSnapshot();
+  broadcastLocalChange(payload.type || 'record');
 }
 
 async function ensureCloudSession() {
@@ -153,6 +172,7 @@ async function cloudFetch(functionPath, options={}) {
 }
 
 async function refreshSnapshot() {
+  if (queue.length) return false;
   try {
     const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=full', {
       method:'GET',
@@ -164,6 +184,7 @@ async function refreshSnapshot() {
     snapshot.ok = true;
     saveSnapshot();
     lastCloudOkAt = new Date().toISOString();
+    broadcastLocalChange('cloud-refresh');
     lastCloudError = '';
     return true;
   } catch (error) {
@@ -194,7 +215,6 @@ async function flushQueue() {
     }
     queue = remaining;
     saveQueue();
-    if (!queue.length) await refreshSnapshot();
   } finally {
     flushing = false;
   }
@@ -220,11 +240,31 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
 
+    if (url.pathname === '/local-hub/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type':'text/event-stream',
+        'Cache-Control':'no-cache, no-transform',
+        'Connection':'keep-alive',
+        'Access-Control-Allow-Origin':'*'
+      });
+      res.write('event: ready\n');
+      res.write('data: ' + JSON.stringify({ ok:true, revision:snapshot.revision || '' }) + '\n\n');
+      eventClients.add(res);
+      const heartbeat = setInterval(() => {
+        try { res.write(': keepalive\n\n'); } catch (error) {}
+      }, 15000);
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        eventClients.delete(res);
+      });
+      return;
+    }
+
     if (url.pathname === '/health') {
       return json(res, 200, {
         ok:true,
         service:'OB-Gyne Clinic Local Hub',
-        version:'27.0.0-alpha.16',
+        version:'27.0.0-alpha.17',
         mode:'clinic-lan',
         queue:queue.length,
         cachedPatients:(snapshot.patients || []).length,
@@ -251,11 +291,10 @@ const server = http.createServer(async (req, res) => {
       if (!authorized(req)) return json(res, 401, { ok:false, error:'Sync authorization required.' });
       const mode = url.searchParams.get('mode') || 'full';
       if (mode === 'ping') {
-        refreshSnapshot().catch(() => {});
         return json(res, 200, { ok:true, revision:snapshot.revision || '', patientCount:(snapshot.patients || []).length, localHub:true, queue:queue.length });
       }
-      const cloudOk = await refreshSnapshot();
-      return json(res, 200, { ...snapshot, ok:true, localHub:true, offlineCache:!cloudOk, localQueue:queue.length });
+      if (!queue.length) refreshSnapshot().catch(() => {});
+      return json(res, 200, { ...snapshot, ok:true, localHub:true, localFirst:true, localQueue:queue.length });
     }
 
     if (url.pathname === '/.netlify/functions/sync-record' && req.method === 'POST') {
@@ -263,20 +302,26 @@ const server = http.createServer(async (req, res) => {
       const payload = JSON.parse((await readBody(req)) || '{}');
       applyPayloadToSnapshot(payload);
 
-      try {
-        const response = await cloudFetch('/.netlify/functions/sync-record', {
-          method:'POST',
-          headers:{ 'content-type':'application/json', Accept:'application/json' },
-          body:JSON.stringify(payload)
-        });
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok || !body.ok) throw new Error(body.error || 'HTTP ' + response.status);
-        return json(res, 200, { ...body, localHub:true, queuedLocal:false });
-      } catch (error) {
-        queue.push({ id:crypto.randomUUID(), payload, createdAt:new Date().toISOString(), lastError:error.message || String(error) });
-        saveQueue();
-        return json(res, 200, { ok:true, localHub:true, queuedLocal:true, message:'Saved to clinic Local Hub and queued for Supabase.' });
-      }
+      queue.push({
+        id:crypto.randomUUID(),
+        payload,
+        createdAt:new Date().toISOString(),
+        lastError:''
+      });
+      saveQueue();
+
+      flushQueue().then(async () => {
+        if (!queue.length) await refreshSnapshot();
+      }).catch(() => {});
+
+      return json(res, 200, {
+        ok:true,
+        localHub:true,
+        localFirst:true,
+        queuedLocal:true,
+        revision:snapshot.revision || '',
+        message:'Saved to Clinic Local Hub. Supabase upload is continuing in the background.'
+      });
     }
 
     if (url.pathname === '/local-hub/status') {
@@ -306,11 +351,13 @@ server.listen(PORT, HOST, async () => {
   console.log('Open from this computer: http://localhost:' + PORT);
   console.log('Other clinic devices: use this computer\'s LAN IP, e.g. http://192.168.1.20:' + PORT);
   console.log('');
-  await refreshSnapshot();
   await flushQueue();
+  if (!queue.length) await refreshSnapshot();
 });
 
-setInterval(() => {
-  flushQueue().catch(() => {});
-  refreshSnapshot().catch(() => {});
-}, 15000);
+setInterval(async () => {
+  try {
+    await flushQueue();
+    if (!queue.length) await refreshSnapshot();
+  } catch (error) {}
+}, 10000);
