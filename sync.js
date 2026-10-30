@@ -102,9 +102,17 @@ function isLegacySystemMedicationQueueItem(item) {
     );
 }
 
+function isNonOperationalQueueItem(item) {
+  const payload = item && item.payload ? item.payload : {};
+  return payload.type === 'user' && payload.action === 'login_update';
+}
+
 function cleanupLegacySystemQueue() {
   const queue = getSyncQueue();
-  const cleaned = queue.filter(item => !isLegacySystemMedicationQueueItem(item));
+  const cleaned = queue.filter(item =>
+    !isLegacySystemMedicationQueueItem(item) &&
+    !isNonOperationalQueueItem(item)
+  );
   if (cleaned.length !== queue.length) {
     saveSyncQueue(cleaned);
   }
