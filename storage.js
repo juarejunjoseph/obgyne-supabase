@@ -116,7 +116,7 @@ function buildBackupData(options = {}) {
 
   return {
     app: 'OB-Gyne Patient Management Portal',
-    version: 'simple-ui-v27.0.0-alpha.5',
+    version: 'simple-ui-v27.0.0-alpha.6',
     exportedAt: new Date().toISOString(),
     settings,
     patients: getPatients(),
