@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.26';
+const APP_VERSION = '27.0.0-alpha.27';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -251,8 +251,7 @@ function layout() {
           <h1>${screenTitle()}</h1>
           <div class="topbar-tools">
             ${notificationBell()}
-            ${!isAdministrator() ? `<button type="button" class="btn btn-small" onclick="downloadLatestDataForStaff()" title="Download the latest complete Supabase patient and chart data">↻ Download Latest Data</button>` : ''}
-            <span>${esc((getCurrentUser() || {}).fullName || (getCurrentUser() || {}).username || '')} · ${navigator.onLine ? '<span class="status-ok">Online</span>' : '<span class="status-bad">Offline</span>'} · <span data-sync-live-status>Queue: ${queueCount}</span> · v${APP_VERSION}</span>
+            <span>${esc((getCurrentUser() || {}).fullName || (getCurrentUser() || {}).username || '')} · <span data-sync-live-status>${navigator.onLine ? 'Supabase: Connected' : 'Supabase: Offline'}</span> · v${APP_VERSION}</span>
             <button type="button" class="icon-btn" onclick="openSystemMenu()" aria-label="Open settings and tools" title="Settings and Tools">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.95L14.37 2.8a.49.49 0 0 0-.49-.4h-3.84a.49.49 0 0 0-.49.4l-.36 2.51c-.59.24-1.14.56-1.65.95L5.15 5.3a.49.49 0 0 0-.61.22L2.62 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.09.65-.09.97 0 .31.03.62.08.92l-2.02 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.38.31.61.22l2.38-.96c.51.4 1.07.72 1.66.96l.36 2.5c.04.24.24.41.49.41h3.84c.25 0 .45-.17.49-.41l.36-2.5c.59-.24 1.14-.56 1.65-.95l2.39.95c.23.09.49 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.02-1.59ZM12 15.5A3.5 3.5 0 1 1 12 8a3.5 3.5 0 0 1 0 7.5Z"/></svg>
             </button>
@@ -1833,7 +1832,7 @@ function saveChart() {
   state.view = 'patientDetail';
   state.editingChartId = '';
   render();
-  toast(`Clinical record saved under ${visitContext.type === 'initial' ? 'Initial Visit' : visitContext.type === 'followup' ? 'Follow-up Check-up' : 'Unscheduled Visit'}.`, 'success');
+  toast(`Clinical record saved. Supabase confirmation is automatic.`, 'success');
 }
 
 
@@ -2598,15 +2597,12 @@ function openSystemMenu() {
           <button type="button" class="btn" onclick="closeModal()">×</button>
         </div>
         <div class="modal-body system-menu-list">
-          <button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
-            <span class="system-menu-icon">☁</span><span><b>Sync Supabase Now</b><small>Upload pending changes, confirm Supabase, then download the complete current patient and chart database to all connected clinic devices</small></span>
+          ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
+            <span class="system-menu-icon">☁</span><span><b>Sync Supabase Now</b><small>Administrative recovery sync. Normal Doctor and Staff syncing is automatic.</small></span>
           </button>
-          ${!isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); downloadLatestDataForStaff()">
-            <span class="system-menu-icon">↻</span><span><b>Download Latest Data</b><small>Reconnect to Supabase and replace this Staff device with the latest patients, chart history, prescriptions, and appointments</small></span>
-          </button>` : ''}
           <button type="button" class="system-menu-btn" onclick="openSyncQueueActivity()">
-            <span class="system-menu-icon">☷</span><span><b>Sync Queue & Activity</b><small>View pending records, successful syncs, and recent errors on this device</small></span>
-          </button>
+            <span class="system-menu-icon">☷</span><span><b>Sync Diagnostics</b><small>Administrator troubleshooting for pending uploads and recent sync activity.</small></span>
+          </button>` : '<div class="system-menu-note"><b>Supabase sync is automatic.</b><br>New patient and chart records are downloaded automatically; no manual sync is required.</div>'}
           ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); goView('settings')">
             <span class="system-menu-icon">⚙</span><span><b>Profile / Settings</b><small>User accounts, cloud connection, doctor and print information</small></span>
           </button>` : ''}
