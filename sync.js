@@ -866,22 +866,22 @@ function startLocalHubEventStream() {
 
     source.addEventListener('change', event => {
       clearTimeout(LOCAL_HUB_EVENT_REFRESH_TIMER);
-      let reason = '';
-      try {
-        const detail = JSON.parse(event.data || '{}');
-        reason = String(detail.reason || '');
-      } catch (error) {}
 
       LOCAL_HUB_EVENT_REFRESH_TIMER = setTimeout(async () => {
         try {
-          const noPendingBrowserChanges = getSyncQueue().length === 0;
-          const supabaseConfirmedEvent = ['supabase-sync-now','supabase-record-confirmed','cloud-refresh'].includes(reason);
-          const authoritativeSupabaseRefresh = supabaseConfirmedEvent && noPendingBrowserChanges;
-          await downloadOnlineRecords(false, authoritativeSupabaseRefresh, true, false);
+          // Never interrupt login, data entry, modal work, or printing.
+          // The regular revision watcher will apply the update as soon as the UI is safe.
+          if (!canRunQuietCloudPull()) {
+            window.__obgDeferredCloudRefresh = true;
+            return;
+          }
+
+          await checkForCloudChanges(true);
+          window.__obgDeferredCloudRefresh = false;
         } catch (error) {
           console.warn('Shared clinic refresh skipped:', error.message || error);
         }
-      }, 100);
+      }, 120);
     });
 
     source.onerror = () => {
@@ -1026,6 +1026,14 @@ window.addEventListener('online', () => {
   autoCloudSync();
   checkForCloudChanges(true);
 });
-window.addEventListener('focus', () => checkForCloudChanges(false));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForCloudChanges(false); });
+window.addEventListener('focus', () => {
+  if (window.__obgDeferredCloudRefresh) checkForCloudChanges(true);
+  else checkForCloudChanges(false);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    if (window.__obgDeferredCloudRefresh) checkForCloudChanges(true);
+    else checkForCloudChanges(false);
+  }
+});
 startCloudChangeWatcher();
