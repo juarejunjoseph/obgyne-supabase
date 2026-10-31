@@ -189,24 +189,33 @@ async function cloudFetch(functionPath, options={}) {
 
 async function refreshSnapshot() {
   try {
+    const previousRevision = String(snapshot.revision || '');
     const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=clinical', {
       method:'GET',
       headers:{ Accept:'application/json' }
     });
     const body = await response.json();
     if (!response.ok || !body.ok) throw new Error(body.error || 'Cloud snapshot failed.');
+
     const previousDeletedPatients = snapshot.deletedPatients || [];
     const previousDeletedCharts = snapshot.deletedCharts || [];
     const previousDeletedAppointments = snapshot.deletedAppointments || [];
+
     snapshot = body;
     snapshot.deletedPatients = previousDeletedPatients;
     snapshot.deletedCharts = previousDeletedCharts;
     snapshot.deletedAppointments = previousDeletedAppointments;
     snapshot.ok = true;
     saveSnapshot();
+
     lastCloudOkAt = new Date().toISOString();
-    broadcastLocalChange('cloud-refresh');
     lastCloudError = '';
+
+    const nextRevision = String(snapshot.revision || '');
+    if (nextRevision && nextRevision !== previousRevision) {
+      broadcastLocalChange('cloud-refresh');
+    }
+
     return true;
   } catch (error) {
     lastCloudError = error.message || String(error);
