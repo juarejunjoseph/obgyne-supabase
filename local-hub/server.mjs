@@ -189,7 +189,7 @@ async function cloudFetch(functionPath, options={}) {
 
 async function refreshSnapshot() {
   try {
-    const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=full', {
+    const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=clinical', {
       method:'GET',
       headers:{ Accept:'application/json' }
     });
