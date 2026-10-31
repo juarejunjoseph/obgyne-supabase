@@ -661,7 +661,7 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
   if (!isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled in Settings.');
   try {
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 72 : 15, 'Downloading Supabase data', 'Requesting the latest PostgreSQL snapshot…');
-    const result = await requestSupabaseSnapshot('full', allowAuthorize);
+    const result = await requestSupabaseSnapshot('clinical', allowAuthorize);
 
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 84 : 62, 'Processing Supabase data', 'Checking patients, charts, appointments, users, and inventory…');
     const cloudPatients = (result.patients || []).map(normalizeCloudPatient).filter(item => item.id);
@@ -684,7 +684,7 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
       saveAppointments(getAppointments().filter(a => !deletedAppointmentIds.has(a.id)));
     }
 
-    if (typeof mergeInventoryCloudPayload === 'function') mergeInventoryCloudPayload(result);
+    if (result.inventory && typeof mergeInventoryCloudPayload === 'function') mergeInventoryCloudPayload(result);
     if (typeof mergeCloudUsers === 'function') mergeCloudUsers(result.users || []);
 
     const activeCloudPatients = cloudPatients.filter(p => !deletedPatientIds.has(p.id));
