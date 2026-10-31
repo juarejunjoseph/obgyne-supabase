@@ -3,10 +3,11 @@ Add-Type -AssemblyName PresentationFramework
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $StartScript = Join-Path $PSScriptRoot 'Start-LocalHub.ps1'
-$PortalUrl = 'http://127.0.0.1:8787/?localhub=1&v=27.0.0-alpha.29'
+$HubBaseUrl = 'http://127.0.0.1:8787'
+$PortalUrl = $HubBaseUrl + '/?localhub=1&v=27.0.0-alpha.29'
 
 function Get-HubHealth {
-  try { return Invoke-RestMethod -Uri ($PortalUrl + '/health') -TimeoutSec 2 } catch { return $null }
+  try { return Invoke-RestMethod -Uri ($HubBaseUrl + '/health') -TimeoutSec 2 } catch { return $null }
 }
 
 $health = Get-HubHealth
