@@ -218,7 +218,7 @@ export async function handler(event) {
 
     if (payload.type === 'appointment' && payload.action === 'save') {
       await upsertOne(supabase, 'appointments', mapAppointment(payload.data));
-      return json(200, { ok: true, type: payload.type, id: payload.data.id });
+      return await successResponse(supabase, payload);
     }
 
     if (payload.type === 'patient_delete' && payload.action === 'delete') {
@@ -281,7 +281,7 @@ export async function handler(event) {
       const { error: visitError } = await supabase.from('visits').delete().eq('id', id);
       if (visitError) throw new Error('visits: ' + visitError.message);
 
-      return json(200, { ok: true, type: payload.type, id });
+      return await successResponse(supabase, payload);
     }
 
     return json(400, { ok: false, error: 'Unsupported sync payload type: ' + payload.type });
