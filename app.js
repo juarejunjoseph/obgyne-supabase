@@ -830,23 +830,6 @@ function clearPatientListFilters() {
   render();
 }
 
-function setPatientListSort(field) {
-  if (state.patientListSortField===field) {
-    state.patientListSortDir=state.patientListSortDir==='asc'?'desc':'asc';
-  } else {
-    state.patientListSortField=field;
-    state.patientListSortDir='asc';
-  }
-  render();
-}
-
-function clearPatientListFilters() {
-  state.patientListSearch='';
-  state.patientListSortField='name';
-  state.patientListSortDir='asc';
-  render();
-}
-
 function filteredPatients() {
   const q = state.search.toLowerCase().trim();
   return getPatients().filter(p => {
