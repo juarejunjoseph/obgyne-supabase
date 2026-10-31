@@ -188,7 +188,6 @@ async function cloudFetch(functionPath, options={}) {
 }
 
 async function refreshSnapshot() {
-  if (queue.length) return false;
   try {
     const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=full', {
       method:'GET',
@@ -354,10 +353,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      let freshFromSupabase = false;
-      if (!queue.length) {
-        freshFromSupabase = await refreshSnapshot();
-      }
+      const freshFromSupabase = await refreshSnapshot();
 
       return json(res, 200, {
         ...snapshot,
@@ -372,42 +368,52 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/.netlify/functions/sync-record' && req.method === 'POST') {
       if (!authorized(req)) return json(res, 401, { ok:false, error:'Sync authorization required.' });
       const payload = JSON.parse((await readBody(req)) || '{}');
-      applyPayloadToSnapshot(payload);
 
-      queue.push({
-        id:crypto.randomUUID(),
-        payload,
-        createdAt:new Date().toISOString(),
-        lastError:''
-      });
-      saveQueue();
+      try {
+        const response = await cloudFetch('/.netlify/functions/sync-record', {
+          method:'POST',
+          headers:{ 'content-type':'application/json', Accept:'application/json' },
+          body:JSON.stringify(payload)
+        });
+        const body = await response.json().catch(() => ({}));
 
-      const cloudResult = await flushQueue();
-      const cloudSynced = cloudResult.remaining === 0;
-
-      let freshFromSupabase = false;
-      if (cloudSynced) {
-        freshFromSupabase = await refreshSnapshot();
-        if (freshFromSupabase) {
-          broadcastLocalChange('supabase-record-confirmed');
+        if (!response.ok || !body.ok) {
+          return json(res, response.status || 503, {
+            ok:false,
+            localHub:true,
+            cloudSynced:false,
+            error:body.error || ('Supabase returned HTTP ' + response.status)
+          });
         }
-      }
 
-      return json(res, 200, {
-        ok:true,
-        localHub:true,
-        localFirst:false,
-        cloudSynced,
-        freshFromSupabase,
-        queuedLocal:!cloudSynced,
-        localQueue:queue.length,
-        revision:snapshot.revision || '',
-        message:cloudSynced && freshFromSupabase
-          ? 'Saved and confirmed in Supabase. Fresh shared snapshot is ready.'
-          : cloudSynced
-            ? 'Saved and confirmed in Supabase, but the shared snapshot refresh is still pending.'
-            : 'Saved locally. Supabase confirmation is still pending.'
-      });
+        // Only update the LAN cache after Supabase has accepted the change.
+        applyPayloadToSnapshot(payload);
+        if (body.revision) snapshot.revision = body.revision;
+        saveSnapshot();
+
+        lastCloudOkAt = new Date().toISOString();
+        lastCloudError = '';
+        broadcastLocalChange('supabase-record-confirmed');
+
+        return json(res, 200, {
+          ...body,
+          ok:true,
+          localHub:true,
+          cloudSynced:true,
+          queuedLocal:false,
+          localQueue:queue.length,
+          revision:body.revision || snapshot.revision || '',
+          message:'Confirmed in Supabase.'
+        });
+      } catch (error) {
+        lastCloudError = error.message || String(error);
+        return json(res, 503, {
+          ok:false,
+          localHub:true,
+          cloudSynced:false,
+          error:'Supabase connection failed: ' + lastCloudError
+        });
+      }
     }
 
     if (url.pathname === '/local-hub/sync-now' && req.method === 'POST') {
