@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.22';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.23';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -702,6 +702,65 @@ async function downloadOnlineRecords(showAlert = true, replaceLocal = false, qui
     console.error('Supabase download failed:', error);
     if (showAlert) alert('Supabase sync failed: ' + error.message);
     throw error;
+  }
+}
+
+async function hardRefreshFromSupabase(showAlert = true) {
+  if (!navigator.onLine) throw new Error('Device is offline.');
+  if (!isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled in Settings.');
+
+  window.__fullSyncInProgress = true;
+  try {
+    setSyncProgress(5, 'Reconnecting to Supabase', 'Preparing a fresh online database download…');
+
+    if (getSyncQueue().length) {
+      setSyncProgress(15, 'Uploading pending browser changes', 'Clearing this device queue before replacing shared data…');
+      const upload = await syncPendingRecords(false);
+      if (upload.remaining) {
+        throw new Error('This device still has ' + upload.remaining + ' pending record(s). Complete upload before replacing local data.');
+      }
+    }
+
+    if (isRunningFromLocalHub()) {
+      setSyncProgress(32, 'Synchronizing Local Hub', 'Flushing the Local Hub queue to Supabase before download…');
+      const hub = await forceLocalHubSupabaseSync();
+      if (hub.remaining) {
+        throw new Error('The Local Hub still has ' + hub.remaining + ' pending record(s) for Supabase.');
+      }
+    }
+
+    localStorage.removeItem(SYNC_KEYS.cloudRevision);
+    localStorage.removeItem(SYNC_KEYS.lastCloudCheck);
+
+    setSyncProgress(55, 'Downloading latest Supabase data', 'Fetching all current patients, chart history, prescriptions, appointments, and shared records…');
+    const pulled = await downloadOnlineRecords(false, true, true, false);
+
+    if (LOCAL_HUB_EVENT_SOURCE) {
+      try { LOCAL_HUB_EVENT_SOURCE.close(); } catch (error) {}
+      LOCAL_HUB_EVENT_SOURCE = null;
+    }
+    if (isRunningFromLocalHub()) startLocalHubEventStream();
+
+    const syncedAt = new Date().toISOString();
+    localStorage.setItem(SYNC_KEYS.lastSync, syncedAt);
+    completeSyncProgress();
+
+    if (showAlert) {
+      alert(
+        'Latest Supabase data downloaded successfully.\n\n' +
+        'Patients: ' + pulled.patients + '\n' +
+        'Chart records: ' + pulled.charts + '\n' +
+        'Appointments: ' + pulled.appointments + '\n\n' +
+        'This Staff device is now using the latest confirmed online data.'
+      );
+    }
+
+    return pulled;
+  } catch (error) {
+    failSyncProgress();
+    throw error;
+  } finally {
+    window.__fullSyncInProgress = false;
   }
 }
 
