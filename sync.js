@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.26';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.27';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -29,7 +29,10 @@ function hideSyncProgress(delay = 500) {
     SYNC_VISUAL_STATE.active = false;
     document.querySelectorAll('[data-sync-live-status]').forEach(node => {
       node.classList.remove('sync-live');
-      node.textContent = `Queue: ${getSyncQueue().length}`;
+      const pending = getSyncQueue().length;
+      node.textContent = navigator.onLine
+        ? (pending ? `Supabase: ${pending} pending` : 'Supabase: Connected')
+        : 'Supabase: Offline';
     });
   }, delay);
 }
@@ -341,6 +344,9 @@ async function syncPendingRecords(showAlert = false) {
       }
 
       markPayloadAsSynced(item.payload, syncedAt);
+      if (result && result.revision) {
+        localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
+      }
       addSyncActivity('synced', item.payload, result && result.localHub ? 'Confirmed by Supabase through Local Hub.' : 'Synced successfully to Supabase.');
       sent += 1;
     } catch (error) {
@@ -816,9 +822,6 @@ async function autoCloudSync() {
     if (getSyncQueue().length) {
       await syncPendingRecords(false);
     }
-    if (isRunningFromLocalHub()) {
-      try { await forceLocalHubSupabaseSync(); } catch (error) { console.warn('Immediate Local Hub → Supabase confirmation pending:', error.message || error); }
-    }
     await checkForCloudChanges(false);
   } catch (error) {
     console.warn('Background Supabase sync skipped:', error);
@@ -887,7 +890,7 @@ async function checkForCloudChanges(force = false) {
   if (!canRunQuietCloudPull()) return null;
   const now = Date.now();
   const lastCheck = Number(localStorage.getItem(SYNC_KEYS.lastCloudCheck) || 0);
-  const minimumInterval = isRunningFromLocalHub() ? 1500 : 20000;
+  const minimumInterval = isRunningFromLocalHub() ? 850 : 1500;
   if (!force && now - lastCheck < minimumInterval) return null;
 
   CLOUD_CHECK_IN_PROGRESS = true;
@@ -920,11 +923,11 @@ function startCloudChangeWatcher() {
 
   if (isRunningFromLocalHub()) {
     startLocalHubEventStream();
-    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 3000);
-    setTimeout(() => checkForCloudChanges(true), 500);
+    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 1200);
+    setTimeout(() => checkForCloudChanges(true), 350);
   } else {
-    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 30000);
-    setTimeout(() => checkForCloudChanges(true), 1200);
+    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 2000);
+    setTimeout(() => checkForCloudChanges(true), 500);
   }
 }
 
