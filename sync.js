@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.20';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.21';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -728,8 +728,8 @@ async function fullTwoWaySync(showAlert = true) {
       }
     }
 
-    setSyncProgress(72, 'Refreshing confirmed Supabase data', 'Downloading the latest shared clinic data after upload confirmation…');
-    const pulled = await downloadOnlineRecords(false, false, true, showAlert);
+    setSyncProgress(72, 'Downloading complete Supabase database', 'Loading all current patients, chart history, appointments, users, and shared clinic records…');
+    const pulled = await downloadOnlineRecords(false, true, true, showAlert);
 
     localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
     completeSyncProgress();
@@ -786,15 +786,23 @@ function startLocalHubEventStream() {
     const source = new EventSource('/local-hub/events');
     LOCAL_HUB_EVENT_SOURCE = source;
 
-    source.addEventListener('change', () => {
+    source.addEventListener('change', event => {
       clearTimeout(LOCAL_HUB_EVENT_REFRESH_TIMER);
+      let reason = '';
+      try {
+        const detail = JSON.parse(event.data || '{}');
+        reason = String(detail.reason || '');
+      } catch (error) {}
+
       LOCAL_HUB_EVENT_REFRESH_TIMER = setTimeout(async () => {
         try {
-          await downloadOnlineRecords(false, false, true, false);
+          const noPendingBrowserChanges = getSyncQueue().length === 0;
+          const authoritativeSupabaseRefresh = reason === 'supabase-sync-now' && noPendingBrowserChanges;
+          await downloadOnlineRecords(false, authoritativeSupabaseRefresh, true, false);
         } catch (error) {
-          console.warn('Local Hub instant refresh skipped:', error.message || error);
+          console.warn('Shared clinic refresh skipped:', error.message || error);
         }
-      }, 120);
+      }, 100);
     });
 
     source.onerror = () => {
