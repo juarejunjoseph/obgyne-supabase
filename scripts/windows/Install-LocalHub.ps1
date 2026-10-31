@@ -86,16 +86,30 @@ $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
-Write-Host '[6/7] Creating desktop shortcut for the Secretary control console...'
+Write-Host '[6/7] Creating Staff and Administrator desktop shortcuts...'
 $desktop = [Environment]::GetFolderPath('Desktop')
-$shortcutPath = Join-Path $desktop 'OB-Gyne Local Hub Control.lnk'
-$targetCmd = Join-Path $RepoRoot 'scripts\windows\Secretary-LocalHub-Control.cmd'
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut($shortcutPath)
-$shortcut.TargetPath = $targetCmd
-$shortcut.WorkingDirectory = $RepoRoot
-$shortcut.Description = 'OB-Gyne Clinic Local Hub Control'
-$shortcut.Save()
+
+# Remove the old technical shortcut name so Staff sees only the simple portal launcher.
+$oldShortcut = Join-Path $desktop 'OB-Gyne Local Hub Control.lnk'
+if (Test-Path $oldShortcut) { Remove-Item $oldShortcut -Force -ErrorAction SilentlyContinue }
+
+$staffScript = Join-Path $RepoRoot 'scripts\windows\Staff-Open-Clinic.ps1'
+$staffShortcutPath = Join-Path $desktop 'OB-Gyne Clinic Portal.lnk'
+$staffShortcut = $shell.CreateShortcut($staffShortcutPath)
+$staffShortcut.TargetPath = 'powershell.exe'
+$staffShortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $staffScript + '"'
+$staffShortcut.WorkingDirectory = $RepoRoot
+$staffShortcut.Description = 'Open the OB-Gyne Clinic Portal'
+$staffShortcut.Save()
+
+$adminShortcutPath = Join-Path $desktop 'OB-Gyne Local Hub Control (Admin).lnk'
+$adminCmd = Join-Path $RepoRoot 'scripts\windows\Secretary-LocalHub-Control.cmd'
+$adminShortcut = $shell.CreateShortcut($adminShortcutPath)
+$adminShortcut.TargetPath = $adminCmd
+$adminShortcut.WorkingDirectory = $RepoRoot
+$adminShortcut.Description = 'Administrator controls for the OB-Gyne Clinic Local Hub'
+$adminShortcut.Save()
 Write-Host '[7/8] Starting Local Hub now...'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $startScript
 Start-Sleep -Seconds 2
