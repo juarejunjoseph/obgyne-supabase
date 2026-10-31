@@ -114,7 +114,13 @@ const RX_CATALOG = [
   {id:"doc-64-drospirenone-ethinylestradiol-yaz",medicineId:"MED-0164",category:"Hormonal Contraceptives",medication:"Drospirenone + Ethinylestradiol (Yaz)",genericName:"Drospirenone + Ethinylestradiol",brandName:"Yaz",strength:"3 mg/20 mcg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:28,qty:"",sig:""},
   {id:"doc-65-drospirenone-ethinylestradiol-erin",medicineId:"MED-0165",category:"Hormonal Contraceptives",medication:"Drospirenone + Ethinylestradiol (Erin)",genericName:"Drospirenone + Ethinylestradiol",brandName:"Erin",strength:"3 mg/20 mcg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:28,qty:"",sig:""},
   {id:"doc-66-ethinylestradiol-levonorgestrel-lady",medicineId:"MED-0166",category:"Hormonal Contraceptives",medication:"Ethinylestradiol + Levonorgestrel (Lady)",genericName:"Ethinylestradiol + Levonorgestrel",brandName:"Lady",strength:"30 mcg/150 mcg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:28,qty:"",sig:""},
-  {id:"doc-67-ethinylestradiol-levonorgestrel-trus",medicineId:"MED-0167",category:"Hormonal Contraceptives",medication:"Ethinylestradiol + Levonorgestrel (Trust)",genericName:"Ethinylestradiol + Levonorgestrel",brandName:"Trust",strength:"30 mcg/125 mcg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:28,qty:"",sig:""}
+  {id:"doc-67-ethinylestradiol-levonorgestrel-trus",medicineId:"MED-0167",category:"Hormonal Contraceptives",medication:"Ethinylestradiol + Levonorgestrel (Trust)",genericName:"Ethinylestradiol + Levonorgestrel",brandName:"Trust",strength:"30 mcg/125 mcg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:28,qty:"",sig:""},
+  {id:"doc-68-aspirin-80mg",medicineId:"MED-0168",category:"Antiplatelet Medicines",medication:"Aspirin 80 mg",genericName:"Aspirin",brandName:"",strength:"80 mg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:30,qty:"",sig:"1 tablet once a day\n2 tablets once a day"},
+  {id:"doc-69-aspirin-100mg",medicineId:"MED-0169",category:"Antiplatelet Medicines",medication:"Aspirin 100 mg",genericName:"Aspirin",brandName:"",strength:"100 mg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:30,qty:"",sig:"1 tablet once a day\n1 1/2 tablet once a day"},
+  {id:"doc-70-levocetirizine-5mg",medicineId:"MED-0170",category:"Allergy Medicines",medication:"Levocetirizine 5 mg",genericName:"Levocetirizine",brandName:"",strength:"5 mg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:10,qty:"",sig:"1 tablet once a day"},
+  {id:"doc-71-levocetirizine-montelukast",medicineId:"MED-0171",category:"Allergy Medicines",medication:"Levocetirizine 5 mg + Montelukast 10 mg",genericName:"Levocetirizine + Montelukast",brandName:"",strength:"5 mg + 10 mg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:10,qty:"",sig:"1 tablet once a day"},
+  {id:"doc-72-nifedipine-5mg",medicineId:"MED-0172",category:"Antihypertensives",medication:"Nifedipine 5 mg",genericName:"Nifedipine",brandName:"",strength:"5 mg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:30,qty:"",sig:"1 tablet once a day\n1 tablet 2x a day"},
+  {id:"doc-73-amlodipine-5mg",medicineId:"MED-0173",category:"Antihypertensives",medication:"Amlodipine 5 mg",genericName:"Amlodipine",brandName:"",strength:"5 mg",dosageForm:"Tablet",route:"Oral",unit:"tablet",packagingType:"Blister/Box",unitsPerPackage:30,qty:"",sig:""}
 ];
 
 function rxCatalogMedicineRecord(item, now = new Date().toISOString()) {
@@ -159,7 +165,7 @@ function medicineDuplicateKey(record) {
 }
 
 function ensureRxCatalogInMedicineInventory() {
-  const CATALOG_VERSION = 'doctor-list-2026-07-v1';
+  const CATALOG_VERSION = 'doctor-list-2026-10-v2';
   const versionKey = 'obgyne_rx_catalog_version';
   const now = new Date().toISOString();
   const existing = invRead(INV_KEYS.library, []);
