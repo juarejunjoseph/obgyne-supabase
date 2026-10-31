@@ -317,10 +317,20 @@ async function login() {
     state.currentUser = getCurrentUser();
     render();
     setTimeout(showDailyNotificationSummary, 350);
-    setTimeout(() => {
-      if (typeof startCloudChangeWatcher === 'function') startCloudChangeWatcher();
-      else if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
-    }, 900);
+    setTimeout(async () => {
+      try {
+        if (typeof isAdministrator === 'function' && !isAdministrator() && typeof downloadOnlineRecords === 'function' && navigator.onLine) {
+          setSyncProgress(20, 'Loading latest clinic data', 'Downloading the current Supabase patient and chart database…');
+          await downloadOnlineRecords(false, true, true, false);
+          completeSyncProgress();
+        }
+      } catch (syncError) {
+        console.warn('Initial Staff Supabase refresh skipped:', syncError.message || syncError);
+      } finally {
+        if (typeof startCloudChangeWatcher === 'function') startCloudChangeWatcher();
+        else if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
+      }
+    }, 250);
   } finally {
     if (button && !state.loggedIn) { button.disabled = false; button.textContent = 'Login'; }
   }
