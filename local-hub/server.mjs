@@ -216,8 +216,11 @@ async function refreshSnapshot() {
 }
 
 async function flushQueue() {
-  if (flushing || !queue.length) return;
+  if (flushing) return { sent:0, remaining:queue.length, busy:true };
+  if (!queue.length) return { sent:0, remaining:0, busy:false };
+
   flushing = true;
+  let sent = 0;
   try {
     const remaining = [];
     for (const item of queue) {
@@ -229,14 +232,19 @@ async function flushQueue() {
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok || !body.ok) throw new Error(body.error || 'HTTP ' + response.status);
+        sent += 1;
+        lastCloudOkAt = new Date().toISOString();
+        lastCloudError = '';
       } catch (error) {
         item.lastError = error.message || String(error);
         item.lastTriedAt = new Date().toISOString();
+        lastCloudError = item.lastError;
         remaining.push(item);
       }
     }
     queue = remaining;
     saveQueue();
+    return { sent, remaining:queue.length, busy:false };
   } finally {
     flushing = false;
   }
@@ -286,7 +294,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok:true,
         service:'OB-Gyne Clinic Local Hub',
-        version:'27.0.0-alpha.19',
+        version:'27.0.0-alpha.20',
         mode:'clinic-lan',
         queue:queue.length,
         cachedPatients:(snapshot.patients || []).length,
@@ -332,17 +340,50 @@ const server = http.createServer(async (req, res) => {
       });
       saveQueue();
 
-      flushQueue().then(async () => {
-        if (!queue.length) await refreshSnapshot();
-      }).catch(() => {});
+      const cloudResult = await flushQueue();
+      const cloudSynced = cloudResult.remaining === 0;
+
+      if (cloudSynced) {
+        refreshSnapshot().catch(() => {});
+      }
 
       return json(res, 200, {
         ok:true,
         localHub:true,
         localFirst:true,
-        queuedLocal:true,
+        cloudSynced,
+        queuedLocal:!cloudSynced,
+        localQueue:queue.length,
         revision:snapshot.revision || '',
-        message:'Saved to Clinic Local Hub. Supabase upload is continuing in the background.'
+        message:cloudSynced
+          ? 'Saved locally and confirmed in Supabase.'
+          : 'Saved locally. Supabase confirmation is still pending.'
+      });
+    }
+
+    if (url.pathname === '/local-hub/sync-now' && req.method === 'POST') {
+      if (!authorized(req)) return json(res, 401, { ok:false, error:'Sync authorization required.' });
+
+      const before = queue.length;
+      const upload = await flushQueue();
+      let cloudRefreshed = false;
+
+      if (upload.remaining === 0) {
+        cloudRefreshed = await refreshSnapshot();
+      }
+
+      broadcastLocalChange('supabase-sync-now');
+
+      return json(res, upload.remaining === 0 ? 200 : 503, {
+        ok:upload.remaining === 0,
+        localHub:true,
+        requested:before,
+        uploaded:upload.sent,
+        remaining:upload.remaining,
+        cloudRefreshed,
+        lastCloudOkAt,
+        lastCloudError,
+        revision:snapshot.revision || ''
       });
     }
 
