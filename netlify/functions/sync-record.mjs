@@ -144,6 +144,43 @@ async function upsertOne(supabase, table, row, onConflict = 'id') {
   if (error) throw new Error(table + ': ' + error.message);
 }
 
+async function bumpSyncRevision(supabase, payload) {
+  const revision = [
+    new Date().toISOString(),
+    payload && payload.type ? payload.type : 'record',
+    payload && payload.action ? payload.action : 'save',
+    payload && payload.data && payload.data.id ? payload.data.id : ''
+  ].join('|');
+
+  const { error } = await supabase
+    .from('clinic_settings')
+    .upsert({
+      key:'sync_revision',
+      value:{
+        revision,
+        changedAt:new Date().toISOString(),
+        type:payload && payload.type ? payload.type : 'record',
+        action:payload && payload.action ? payload.action : 'save',
+        recordId:payload && payload.data && payload.data.id ? payload.data.id : ''
+      },
+      updated_at:new Date().toISOString()
+    }, { onConflict:'key' });
+
+  if (error) throw new Error('clinic_settings: ' + error.message);
+  return revision;
+}
+
+async function successResponse(supabase, payload, extra = {}) {
+  const revision = await bumpSyncRevision(supabase, payload);
+  return json(200, {
+    ok:true,
+    type:payload.type,
+    id:payload.data && payload.data.id ? payload.data.id : '',
+    revision,
+    ...extra
+  });
+}
+
 export async function handler(event) {
   if (event.httpMethod !== 'POST') return json(405, { ok: false, error: 'POST required.' });
 
@@ -176,7 +213,7 @@ export async function handler(event) {
   try {
     if (payload.type === 'patient' && payload.action === 'save') {
       await upsertOne(supabase, 'patients', mapPatient(payload.data));
-      return json(200, { ok: true, type: payload.type, id: payload.data.id });
+      return await successResponse(supabase, payload);
     }
 
     if (payload.type === 'appointment' && payload.action === 'save') {
@@ -203,7 +240,7 @@ export async function handler(event) {
       const { error: patientError } = await supabase.from('patients').delete().eq('id', id);
       if (patientError) throw new Error('patients: ' + patientError.message);
 
-      return json(200, { ok: true, type: payload.type, id });
+      return await successResponse(supabase, payload);
     }
 
 
@@ -227,11 +264,11 @@ export async function handler(event) {
       }
 
       if (chart.type === 'initialVisit' || chart.type === 'followup') {
-        return json(200, { ok: true, type: payload.type, id: chart.id, visitOnly: true });
+        return await successResponse(supabase, payload, { visitOnly:true });
       }
 
       await upsertOne(supabase, 'clinical_documents', mapClinicalDocument(chart));
-      return json(200, { ok: true, type: payload.type, id: chart.id });
+      return await successResponse(supabase, payload);
     }
 
     if (payload.type === 'chart_delete' && payload.action === 'delete') {
