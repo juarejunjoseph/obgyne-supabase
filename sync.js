@@ -348,6 +348,9 @@ async function syncPendingRecords(showAlert = false) {
         localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
       }
       addSyncActivity('synced', item.payload, result && result.localHub ? 'Confirmed by Supabase through Local Hub.' : 'Synced successfully to Supabase.');
+      if (item.payload && item.payload.type === 'chart' && typeof isAdministrator === 'function' && isAdministrator() && typeof toast === 'function') {
+        toast('Clinical record confirmed in Supabase. Staff will receive it automatically.', 'success');
+      }
       sent += 1;
     } catch (error) {
       console.error('Supabase record upload failed:', error);
@@ -653,7 +656,7 @@ async function testCloudConnection(showAlert = true) {
   return testDatabaseConnection(showAlert);
 }
 
-async function downloadOnlineRecords(showAlert = true, replaceLocal = false, quiet = false, allowAuthorize = false) {
+async function performDownloadOnlineRecords(showAlert = true, replaceLocal = false, quiet = false, allowAuthorize = false) {
   if (!navigator.onLine) throw new Error('Device is offline.');
   if (!isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled in Settings.');
   try {
@@ -708,6 +711,19 @@ async function downloadOnlineRecords(showAlert = true, replaceLocal = false, qui
     console.error('Supabase download failed:', error);
     if (showAlert) alert('Supabase sync failed: ' + error.message);
     throw error;
+  }
+}
+
+let CLOUD_DOWNLOAD_PROMISE = null;
+
+async function downloadOnlineRecords(showAlert = true, replaceLocal = false, quiet = false, allowAuthorize = false) {
+  if (CLOUD_DOWNLOAD_PROMISE) return await CLOUD_DOWNLOAD_PROMISE;
+
+  CLOUD_DOWNLOAD_PROMISE = performDownloadOnlineRecords(showAlert, replaceLocal, quiet, allowAuthorize);
+  try {
+    return await CLOUD_DOWNLOAD_PROMISE;
+  } finally {
+    CLOUD_DOWNLOAD_PROMISE = null;
   }
 }
 
@@ -991,6 +1007,13 @@ function updateQueueIndicators() {
   document.querySelectorAll('[data-sync-queue-count]').forEach(element => {
     element.textContent = String(count);
   });
+  if (!SYNC_VISUAL_STATE.active) {
+    document.querySelectorAll('[data-sync-live-status]').forEach(element => {
+      element.textContent = navigator.onLine
+        ? (count ? `Supabase: ${count} pending` : 'Supabase: Connected')
+        : 'Supabase: Offline';
+    });
+  }
   const progressQueue = document.getElementById('syncProgressQueue');
   if (progressQueue) progressQueue.textContent = String(count);
 }
