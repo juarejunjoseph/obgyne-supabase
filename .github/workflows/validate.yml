@@ -27,3 +27,19 @@ jobs:
       - run: node --check netlify/functions/import-backup.mjs
       - run: node --check netlify/functions/sync-snapshot.mjs
       - run: node --check netlify/functions/sync-record.mjs
+
+      - name: Validate Windows PowerShell syntax
+        shell: pwsh
+        run: |
+          $files = @(
+            'scripts/windows/Install-LocalHub.ps1',
+            'scripts/windows/Start-LocalHub.ps1',
+            'scripts/windows/Stop-LocalHub.ps1',
+            'scripts/windows/Status-LocalHub.ps1',
+            'scripts/windows/Secretary-LocalHub-Control.ps1',
+            'scripts/windows/Staff-Open-Clinic.ps1'
+          )
+          foreach ($file in $files) {
+            [scriptblock]::Create((Get-Content $file -Raw)) | Out-Null
+            Write-Host "$file syntax OK"
+          }
