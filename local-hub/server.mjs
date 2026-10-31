@@ -294,7 +294,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok:true,
         service:'OB-Gyne Clinic Local Hub',
-        version:'27.0.0-alpha.21',
+        version:'27.0.0-alpha.22',
         mode:'clinic-lan',
         queue:queue.length,
         cachedPatients:(snapshot.patients || []).length,
@@ -323,8 +323,20 @@ const server = http.createServer(async (req, res) => {
       if (mode === 'ping') {
         return json(res, 200, { ok:true, revision:snapshot.revision || '', patientCount:(snapshot.patients || []).length, localHub:true, queue:queue.length });
       }
-      if (!queue.length) refreshSnapshot().catch(() => {});
-      return json(res, 200, { ...snapshot, ok:true, localHub:true, localFirst:true, localQueue:queue.length });
+
+      let freshFromSupabase = false;
+      if (!queue.length) {
+        freshFromSupabase = await refreshSnapshot();
+      }
+
+      return json(res, 200, {
+        ...snapshot,
+        ok:true,
+        localHub:true,
+        localFirst:false,
+        freshFromSupabase,
+        localQueue:queue.length
+      });
     }
 
     if (url.pathname === '/.netlify/functions/sync-record' && req.method === 'POST') {
@@ -343,21 +355,28 @@ const server = http.createServer(async (req, res) => {
       const cloudResult = await flushQueue();
       const cloudSynced = cloudResult.remaining === 0;
 
+      let freshFromSupabase = false;
       if (cloudSynced) {
-        refreshSnapshot().catch(() => {});
+        freshFromSupabase = await refreshSnapshot();
+        if (freshFromSupabase) {
+          broadcastLocalChange('supabase-record-confirmed');
+        }
       }
 
       return json(res, 200, {
         ok:true,
         localHub:true,
-        localFirst:true,
+        localFirst:false,
         cloudSynced,
+        freshFromSupabase,
         queuedLocal:!cloudSynced,
         localQueue:queue.length,
         revision:snapshot.revision || '',
-        message:cloudSynced
-          ? 'Saved locally and confirmed in Supabase.'
-          : 'Saved locally. Supabase confirmation is still pending.'
+        message:cloudSynced && freshFromSupabase
+          ? 'Saved and confirmed in Supabase. Fresh shared snapshot is ready.'
+          : cloudSynced
+            ? 'Saved and confirmed in Supabase, but the shared snapshot refresh is still pending.'
+            : 'Saved locally. Supabase confirmation is still pending.'
       });
     }
 
