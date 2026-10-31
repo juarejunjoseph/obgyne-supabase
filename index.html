@@ -26,14 +26,14 @@
   <script src="storage.js?v=27.0.0-alpha.13"></script>
   <script src="cloud-database.js?v=27.0.0-alpha.13"></script>
   <script src="users.js?v=27.0.0-alpha.13"></script>
-  <script src="sync.js?v=27.0.0-alpha.25"></script>
-  <script src="inventory.js?v=27.0.0-alpha.13"></script>
+  <script src="sync.js?v=27.0.0-alpha.26"></script>
+  <script src="inventory.js?v=27.0.0-alpha.26"></script>
   <script src="dispensing.js?v=27.0.0-alpha.13"></script>
-  <script src="app.js?v=27.0.0-alpha.25"></script>
+  <script src="app.js?v=27.0.0-alpha.26"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.25').then(function(reg){ reg.update(); }).catch(console.warn);
+        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.26').then(function(reg){ reg.update(); }).catch(console.warn);
       });
     }
   </script>
