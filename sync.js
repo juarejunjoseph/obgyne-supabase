@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.28';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.29';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -700,7 +700,19 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
     reconcileLegacySyncStatuses();
 
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 96 : 92, 'Applying Supabase records', `Patients: ${cloudPatients.length} · Charts: ${cloudCharts.length} · Appointments: ${cloudAppointments.length}`);
-    if (typeof render === 'function') render();
+    if (!quiet) {
+      if (typeof render === 'function') render();
+    } else if (isUiSafeForBackgroundRender()) {
+      const passiveViews = new Set(['dashboard', 'patients']);
+      if (typeof state !== 'undefined' && passiveViews.has(state.view) && typeof render === 'function') {
+        render();
+        window.__obgDeferredUiRender = false;
+      } else {
+        scheduleDeferredCloudRender();
+      }
+    } else {
+      scheduleDeferredCloudRender();
+    }
     if (typeof buildStaffRecordNotifications === 'function' && typeof showPersistentStaffRecordAttention === 'function') {
       showPersistentStaffRecordAttention(buildStaffRecordNotifications());
     }
@@ -849,9 +861,60 @@ let CLOUD_WATCH_TIMER = null;
 let CLOUD_CHECK_IN_PROGRESS = false;
 let LOCAL_HUB_EVENT_SOURCE = null;
 let LOCAL_HUB_EVENT_REFRESH_TIMER = null;
+let DEFERRED_UI_RENDER_TIMER = null;
+let LAST_USER_ACTIVITY_AT = Date.now();
+
+function markLocalHubUserActivity() {
+  LAST_USER_ACTIVITY_AT = Date.now();
+}
+
+['pointerdown', 'keydown', 'input', 'change'].forEach(eventName => {
+  document.addEventListener(eventName, markLocalHubUserActivity, true);
+});
+window.addEventListener('beforeprint', () => { window.__obgPrintInProgress = true; markLocalHubUserActivity(); });
+window.addEventListener('afterprint', () => { window.__obgPrintInProgress = false; markLocalHubUserActivity(); scheduleDeferredCloudRender(); });
 
 function isRunningFromLocalHub() {
   return window.location.port === '8787';
+}
+
+function isUiSafeForBackgroundRender() {
+  if (document.hidden || window.__obgPrintInProgress) return false;
+  if (typeof state !== 'undefined' && !state.loggedIn) return false;
+  if (typeof state !== 'undefined' && state.view === 'formEditor') return false;
+  if (Date.now() - LAST_USER_ACTIVITY_AT < 3500) return false;
+
+  const active = document.activeElement;
+  if (active && (
+    active.matches?.('input, textarea, select') ||
+    active.isContentEditable
+  )) return false;
+
+  const modal = document.getElementById('modalMount');
+  if (modal && modal.innerHTML.trim()) return false;
+  return true;
+}
+
+function scheduleDeferredCloudRender() {
+  window.__obgDeferredUiRender = true;
+  clearTimeout(DEFERRED_UI_RENDER_TIMER);
+  DEFERRED_UI_RENDER_TIMER = setTimeout(() => {
+    if (!window.__obgDeferredUiRender) return;
+    if (!isUiSafeForBackgroundRender()) {
+      scheduleDeferredCloudRender();
+      return;
+    }
+
+    // Only passive screens are refreshed automatically. Clinical editors,
+    // patient profiles, reports, inventory work, and print workflows update
+    // on the user's next normal navigation so background sync never steals
+    // focus or destroys in-progress work.
+    const passiveViews = new Set(['dashboard', 'patients']);
+    if (typeof state !== 'undefined' && !passiveViews.has(state.view)) return;
+
+    if (typeof render === 'function') render();
+    window.__obgDeferredUiRender = false;
+  }, 1200);
 }
 
 function startLocalHubEventStream() {
@@ -894,26 +957,14 @@ function startLocalHubEventStream() {
 
 function canRunQuietCloudPull() {
   if (!navigator.onLine || !isOnlineSyncEnabled() || window.__fullSyncInProgress || CLOUD_CHECK_IN_PROGRESS) return false;
-  if (document.hidden) return false;
-  if (typeof state !== 'undefined' && !state.loggedIn) return false;
-  if (typeof state !== 'undefined' && state.view === 'formEditor') return false;
-
-  const active = document.activeElement;
-  if (active && (
-    active.matches?.('input, textarea, select') ||
-    active.isContentEditable
-  )) return false;
-
-  const modal = document.getElementById('modalMount');
-  if (modal && modal.innerHTML.trim()) return false;
-  return true;
+  return isUiSafeForBackgroundRender();
 }
 
 async function checkForCloudChanges(force = false) {
   if (!canRunQuietCloudPull()) return null;
   const now = Date.now();
   const lastCheck = Number(localStorage.getItem(SYNC_KEYS.lastCloudCheck) || 0);
-  const minimumInterval = isRunningFromLocalHub() ? 850 : 1500;
+  const minimumInterval = isRunningFromLocalHub() ? 2500 : 4000;
   if (!force && now - lastCheck < minimumInterval) return null;
 
   CLOUD_CHECK_IN_PROGRESS = true;
@@ -947,11 +998,14 @@ function startCloudChangeWatcher() {
 
   if (isRunningFromLocalHub()) {
     startLocalHubEventStream();
-    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 1200);
-    setTimeout(() => checkForCloudChanges(true), 350);
+    // Poll only as a fallback. The Local Hub event stream handles local
+    // changes immediately, while this check notices Doctor/cloud updates.
+    // The UI is never rebuilt while Staff is typing, editing, or printing.
+    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 3000);
+    setTimeout(() => checkForCloudChanges(true), 1200);
   } else {
-    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 2000);
-    setTimeout(() => checkForCloudChanges(true), 500);
+    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 5000);
+    setTimeout(() => checkForCloudChanges(true), 1500);
   }
 }
 
