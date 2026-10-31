@@ -1,4 +1,4 @@
-const CACHE_NAME = 'obgyne-portal-simple-cache-v27-0-0-alpha-25';
+const CACHE_NAME = 'obgyne-portal-simple-cache-v27-0-0-alpha-26';
 const APP_FILES = [
   '/',
   '/index.html',
@@ -7,11 +7,11 @@ const APP_FILES = [
   '/dispensing.css?v=27.0.0-alpha.13',
   '/storage.js?v=27.0.0-alpha.13',
   '/cloud-database.js?v=27.0.0-alpha.13',
-  '/sync.js?v=27.0.0-alpha.25',
+  '/sync.js?v=27.0.0-alpha.26',
   '/users.js?v=27.0.0-alpha.13',
-  '/inventory.js?v=27.0.0-alpha.13',
+  '/inventory.js?v=27.0.0-alpha.26',
   '/dispensing.js?v=27.0.0-alpha.13',
-  '/app.js?v=27.0.0-alpha.25',
+  '/app.js?v=27.0.0-alpha.26',
   '/manifest.json',
   '/assets/logo.png',
   '/assets/icon-32.png',
