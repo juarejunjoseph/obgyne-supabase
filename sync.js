@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.23';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.24';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -899,7 +899,8 @@ async function checkForCloudChanges(force = false) {
     const knownRevision = String(localStorage.getItem(SYNC_KEYS.cloudRevision) || '');
 
     if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision)) {
-      return await downloadOnlineRecords(false, false, true, false);
+      const staffAuthoritative = typeof isAdministrator === 'function' ? !isAdministrator() : false;
+      return await downloadOnlineRecords(false, staffAuthoritative, true, false);
     }
     return result;
   } catch (error) {
