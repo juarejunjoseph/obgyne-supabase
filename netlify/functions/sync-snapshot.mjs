@@ -447,33 +447,49 @@ export async function handler(event) {
       });
     }
 
+    const clinicalOnly = mode === 'clinical';
+
     const [
       patientRows,
       documentRows,
       visitRows,
       appointmentRows,
-      medicationRows,
-      batchRows,
-      countSessionRows,
-      countItemRows,
-      adjustmentRows,
-      ledgerRows,
-      auditRows,
       userRows
     ] = await Promise.all([
       rows(supabase, 'patients'),
       rows(supabase, 'clinical_documents'),
       rows(supabase, 'visits'),
       rows(supabase, 'appointments'),
-      rows(supabase, 'medications'),
-      rows(supabase, 'medicine_batches'),
-      rows(supabase, 'physical_count_sessions'),
-      rows(supabase, 'physical_count_items'),
-      rows(supabase, 'inventory_adjustments'),
-      rows(supabase, 'inventory_transactions'),
-      rows(supabase, 'audit_events'),
       rows(supabase, 'clinic_users')
     ]);
+
+    let medicationRows = [];
+    let batchRows = [];
+    let countSessionRows = [];
+    let countItemRows = [];
+    let adjustmentRows = [];
+    let ledgerRows = [];
+    let auditRows = [];
+
+    if (!clinicalOnly) {
+      [
+        medicationRows,
+        batchRows,
+        countSessionRows,
+        countItemRows,
+        adjustmentRows,
+        ledgerRows,
+        auditRows
+      ] = await Promise.all([
+        rows(supabase, 'medications'),
+        rows(supabase, 'medicine_batches'),
+        rows(supabase, 'physical_count_sessions'),
+        rows(supabase, 'physical_count_items'),
+        rows(supabase, 'inventory_adjustments'),
+        rows(supabase, 'inventory_transactions'),
+        rows(supabase, 'audit_events')
+      ]);
+    }
 
     const charts = [
       ...visitRows.map(visitToChart),
@@ -504,15 +520,17 @@ export async function handler(event) {
         syncStatus: 'synced',
         syncedAt: u.updated_at
       })),
-      inventory: {
-        MedicationLibrary: medicationRows.map(medicationToLocal),
-        MedicineBatches: batchRows.map(batchToLocal),
-        PhysicalCountSessions: countSessionRows.map(countSessionToLocal),
-        PhysicalCountItems: countItemRows.map(countItemToLocal),
-        MedicineAdjustments: adjustmentRows.map(adjustmentToLocal),
-        MedicineLedger: ledgerRows.map(ledgerToLocal),
-        InventoryAuditLog: auditRows.map(auditToLocal)
-      }
+      ...(clinicalOnly ? {} : {
+        inventory: {
+          MedicationLibrary: medicationRows.map(medicationToLocal),
+          MedicineBatches: batchRows.map(batchToLocal),
+          PhysicalCountSessions: countSessionRows.map(countSessionToLocal),
+          PhysicalCountItems: countItemRows.map(countItemToLocal),
+          MedicineAdjustments: adjustmentRows.map(adjustmentToLocal),
+          MedicineLedger: ledgerRows.map(ledgerToLocal),
+          InventoryAuditLog: auditRows.map(auditToLocal)
+        }
+      })
     };
 
     return json(200, payload);
