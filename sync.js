@@ -918,7 +918,7 @@ async function checkForCloudChanges(force = false) {
     const knownRevision = String(localStorage.getItem(SYNC_KEYS.cloudRevision) || '');
 
     if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision)) {
-      const staffAuthoritative = typeof isAdministrator === 'function' ? !isAdministrator() : false;
+      const staffAuthoritative = (typeof isAdministrator === 'function' ? !isAdministrator() : false) && getSyncQueue().length === 0;
       return await downloadOnlineRecords(false, staffAuthoritative, true, false);
     }
     return result;
