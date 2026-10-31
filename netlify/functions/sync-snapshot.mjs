@@ -326,9 +326,73 @@ function auditToLocal(row) {
 }
 
 async function rows(supabase, table, columns = '*') {
-  const { data, error } = await supabase.from(table).select(columns);
+  const pageSize = 500;
+  const all = [];
+
+  for (let from = 0; ; from += pageSize) {
+    const to = from + pageSize - 1;
+    const { data, error } = await supabase
+      .from(table)
+      .select(columns)
+      .order('id', { ascending: true })
+      .range(from, to);
+
+    if (error) throw new Error(table + ': ' + error.message);
+    const page = data || [];
+    all.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  return all;
+}
+
+async function readSyncRevision(supabase) {
+  const { data, error } = await supabase
+    .from('clinic_settings')
+    .select('value,updated_at')
+    .eq('key', 'sync_revision')
+    .maybeSingle();
+
+  if (error) throw new Error('clinic_settings: ' + error.message);
+  if (!data) return '';
+  return String((data.value && data.value.revision) || data.updated_at || '');
+}
+
+async function writeSyncRevision(supabase, revision) {
+  const value = { revision: String(revision || ''), initializedAt: new Date().toISOString() };
+  const { error } = await supabase
+    .from('clinic_settings')
+    .upsert({ key:'sync_revision', value, updated_at:new Date().toISOString() }, { onConflict:'key' });
+
+  if (error) throw new Error('clinic_settings: ' + error.message);
+  return value.revision;
+}
+
+async function latestUpdatedAt(supabase, table) {
+  const { data, error } = await supabase
+    .from(table)
+    .select('updated_at')
+    .order('updated_at', { ascending:false })
+    .limit(1);
+
   if (error) throw new Error(table + ': ' + error.message);
-  return data || [];
+  return data && data[0] && data[0].updated_at ? data[0].updated_at : '';
+}
+
+async function bootstrapRevision(supabase) {
+  const current = await readSyncRevision(supabase);
+  if (current) return current;
+
+  const latest = (
+    await Promise.all([
+      latestUpdatedAt(supabase, 'patients'),
+      latestUpdatedAt(supabase, 'clinical_documents'),
+      latestUpdatedAt(supabase, 'visits'),
+      latestUpdatedAt(supabase, 'appointments')
+    ])
+  ).filter(Boolean).sort().pop() || 'bootstrap';
+
+  return writeSyncRevision(supabase, latest);
 }
 
 export async function handler(event) {
@@ -367,33 +431,49 @@ export async function handler(event) {
 
   try {
     const mode = new URLSearchParams(event.rawQuery || '').get('mode') || 'full';
-
-    const patientRows = await rows(supabase, 'patients');
-    const documentRows = mode === 'ping' ? [] : await rows(supabase, 'clinical_documents');
-    const visitRows = mode === 'ping' ? [] : await rows(supabase, 'visits');
-    const appointmentRows = mode === 'ping' ? [] : await rows(supabase, 'appointments');
-    const medicationRows = mode === 'ping' ? [] : await rows(supabase, 'medications');
-    const batchRows = mode === 'ping' ? [] : await rows(supabase, 'medicine_batches');
-    const countSessionRows = mode === 'ping' ? [] : await rows(supabase, 'physical_count_sessions');
-    const countItemRows = mode === 'ping' ? [] : await rows(supabase, 'physical_count_items');
-    const adjustmentRows = mode === 'ping' ? [] : await rows(supabase, 'inventory_adjustments');
-    const ledgerRows = mode === 'ping' ? [] : await rows(supabase, 'inventory_transactions');
-    const auditRows = mode === 'ping' ? [] : await rows(supabase, 'audit_events');
-    const userRows = mode === 'ping' ? [] : await rows(supabase, 'clinic_users');
-
-    const revisionCandidates = [
-      ...patientRows.map(r => r.updated_at),
-      ...documentRows.map(r => r.updated_at),
-      ...visitRows.map(r => r.updated_at),
-      ...appointmentRows.map(r => r.updated_at),
-      ...medicationRows.map(r => r.updated_at),
-      ...batchRows.map(r => r.updated_at)
-    ].filter(Boolean).sort();
-    const revision = revisionCandidates[revisionCandidates.length - 1] || '';
+    const revision = await bootstrapRevision(supabase);
 
     if (mode === 'ping') {
-      return json(200, { ok: true, revision, patientCount: patientRows.length });
+      const { count, error: countError } = await supabase
+        .from('patients')
+        .select('id', { count:'exact', head:true });
+      if (countError) throw new Error('patients: ' + countError.message);
+
+      return json(200, {
+        ok:true,
+        revision,
+        patientCount:Number(count || 0),
+        checkedAt:new Date().toISOString()
+      });
     }
+
+    const [
+      patientRows,
+      documentRows,
+      visitRows,
+      appointmentRows,
+      medicationRows,
+      batchRows,
+      countSessionRows,
+      countItemRows,
+      adjustmentRows,
+      ledgerRows,
+      auditRows,
+      userRows
+    ] = await Promise.all([
+      rows(supabase, 'patients'),
+      rows(supabase, 'clinical_documents'),
+      rows(supabase, 'visits'),
+      rows(supabase, 'appointments'),
+      rows(supabase, 'medications'),
+      rows(supabase, 'medicine_batches'),
+      rows(supabase, 'physical_count_sessions'),
+      rows(supabase, 'physical_count_items'),
+      rows(supabase, 'inventory_adjustments'),
+      rows(supabase, 'inventory_transactions'),
+      rows(supabase, 'audit_events'),
+      rows(supabase, 'clinic_users')
+    ]);
 
     const charts = [
       ...visitRows.map(visitToChart),
