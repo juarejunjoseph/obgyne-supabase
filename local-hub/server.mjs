@@ -294,7 +294,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok:true,
         service:'OB-Gyne Clinic Local Hub',
-        version:'27.0.0-alpha.23',
+        version:'27.0.0-alpha.24',
         mode:'clinic-lan',
         queue:queue.length,
         cachedPatients:(snapshot.patients || []).length,
@@ -321,7 +321,37 @@ const server = http.createServer(async (req, res) => {
       if (!authorized(req)) return json(res, 401, { ok:false, error:'Sync authorization required.' });
       const mode = url.searchParams.get('mode') || 'full';
       if (mode === 'ping') {
-        return json(res, 200, { ok:true, revision:snapshot.revision || '', patientCount:(snapshot.patients || []).length, localHub:true, queue:queue.length });
+        let revision = snapshot.revision || '';
+        let patientCount = (snapshot.patients || []).length;
+        let cloudPing = false;
+
+        if (!queue.length) {
+          try {
+            const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=ping', {
+              method:'GET',
+              headers:{ Accept:'application/json' }
+            });
+            const body = await response.json().catch(() => ({}));
+            if (response.ok && body.ok) {
+              revision = body.revision || revision;
+              patientCount = Number(body.patientCount || patientCount);
+              cloudPing = true;
+              lastCloudOkAt = new Date().toISOString();
+              lastCloudError = '';
+            }
+          } catch (error) {
+            lastCloudError = error.message || String(error);
+          }
+        }
+
+        return json(res, 200, {
+          ok:true,
+          revision,
+          patientCount,
+          localHub:true,
+          cloudPing,
+          queue:queue.length
+        });
       }
 
       let freshFromSupabase = false;
