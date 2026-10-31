@@ -1,4 +1,4 @@
-name: Validate migration tools
+name: Validate portal and sync services
 
 on:
   push:
@@ -14,9 +14,16 @@ jobs:
         with:
           node-version: '20'
       - run: npm install --ignore-scripts
-      - run: node --check scripts/seed-backup.mjs
-      - run: node --check cloud-database.js
       - run: node --check app.js
       - run: node --check storage.js
       - run: node --check sync.js
+      - run: node --check cloud-database.js
+      - run: node --check users.js
+      - run: node --check inventory.js
+      - run: node --check dispensing.js
+      - run: node --check service-worker.js
+      - run: node --check local-hub/server.mjs
+      - run: node --check scripts/seed-backup.mjs
       - run: node --check netlify/functions/import-backup.mjs
+      - run: node --check netlify/functions/sync-snapshot.mjs
+      - run: node --check netlify/functions/sync-record.mjs
