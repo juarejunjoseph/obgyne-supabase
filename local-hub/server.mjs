@@ -343,23 +343,21 @@ const server = http.createServer(async (req, res) => {
         let patientCount = (snapshot.patients || []).length;
         let cloudPing = false;
 
-        if (!queue.length) {
-          try {
-            const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=ping', {
-              method:'GET',
-              headers:{ Accept:'application/json' }
-            });
-            const body = await response.json().catch(() => ({}));
-            if (response.ok && body.ok) {
-              revision = body.revision || revision;
-              patientCount = Number(body.patientCount || patientCount);
-              cloudPing = true;
-              lastCloudOkAt = new Date().toISOString();
-              lastCloudError = '';
-            }
-          } catch (error) {
-            lastCloudError = error.message || String(error);
+        try {
+          const response = await cloudFetch('/.netlify/functions/sync-snapshot?mode=ping', {
+            method:'GET',
+            headers:{ Accept:'application/json' }
+          });
+          const body = await response.json().catch(() => ({}));
+          if (response.ok && body.ok) {
+            revision = body.revision || revision;
+            patientCount = Number(body.patientCount || patientCount);
+            cloudPing = true;
+            lastCloudOkAt = new Date().toISOString();
+            lastCloudError = '';
           }
+        } catch (error) {
+          lastCloudError = error.message || String(error);
         }
 
         return json(res, 200, {
@@ -494,7 +492,9 @@ server.listen(PORT, HOST, async () => {
 
 setInterval(async () => {
   try {
-    await flushQueue();
-    if (!queue.length) await refreshSnapshot();
+    const result = await flushQueue();
+    if (result.sent > 0 && result.remaining === 0) {
+      await refreshSnapshot();
+    }
   } catch (error) {}
 }, 10000);
