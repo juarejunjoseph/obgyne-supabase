@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.24';
+const APP_VERSION = '27.0.0-alpha.25';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -1375,7 +1375,7 @@ function templateTitle(type) {
 }
 
 function getDefaultFormData(type) {
-  if (type === 'followup') return { checkupDate: new Date().toISOString().slice(0,10), reason:'', bp:'', weight:'', notesHtml:'<p>Patient came in for follow-up check-up.</p><p><b>Subjective:</b></p><ul><li></li></ul><p><b>Objective:</b></p><ul><li></li></ul><p><b>Assessment:</b></p><p></p><p><b>Plan:</b></p><ul><li></li></ul>', plan:'', nextFollowUp:'', reviewedBy:'', reviewedAt:'' };
+  if (type === 'followup') return { checkupDate: new Date().toISOString().slice(0,10), reason:'', bp:'', weight:'', notesHtml:'<p>Patient came in for follow-up check-up.</p><p><b>Subjective:</b></p><ul><li></li></ul><p><b>Objective:</b></p><ul><li></li></ul><p><b>Assessment:</b></p><p><br></p>', plan:'', nextFollowUp:'', reviewedBy:'', reviewedAt:'' };
   if (type === 'lab') return { checkupDate:new Date().toISOString().slice(0,10), selectedPreset:'', presetName:'', presetVersion:1, reviewedBy:'', reviewedAt:'', others:'' };
   if (type === 'ultrasound') return { requestDate:new Date().toISOString().slice(0,10), scanTypes:[], forText:'', chiefComplaint:'', lmp:'', diagnosis:'', reviewedBy:'', reviewedAt:'' };
   if (type === 'radiology') return { requestDate:new Date().toISOString().slice(0,10), selectedPreset:'', presetName:'', presetVersion:1, reviewedBy:'', reviewedAt:'', others:'' };
