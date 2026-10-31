@@ -702,16 +702,14 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 96 : 92, 'Applying Supabase records', `Patients: ${cloudPatients.length} · Charts: ${cloudCharts.length} · Appointments: ${cloudAppointments.length}`);
     if (!quiet) {
       if (typeof render === 'function') render();
-    } else if (isUiSafeForBackgroundRender()) {
-      const passiveViews = new Set(['dashboard', 'patients']);
-      if (typeof state !== 'undefined' && passiveViews.has(state.view) && typeof render === 'function') {
-        render();
-        window.__obgDeferredUiRender = false;
-      } else {
-        scheduleDeferredCloudRender();
-      }
     } else {
-      scheduleDeferredCloudRender();
+      // Operational Local Hub rule:
+      // background cloud synchronization may update localStorage, but it must
+      // NEVER rebuild the active staff screen. Re-rendering here interrupts
+      // Record Patient, transactions, forms, typing, and print workflows.
+      // Fresh synchronized data appears naturally on the next staff-initiated
+      // navigation/render without stealing focus from current work.
+      window.__obgDeferredUiRender = false;
     }
     if (typeof buildStaffRecordNotifications === 'function' && typeof showPersistentStaffRecordAttention === 'function') {
       showPersistentStaffRecordAttention(buildStaffRecordNotifications());
