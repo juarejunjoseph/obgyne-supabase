@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.21';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.22';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -797,7 +797,8 @@ function startLocalHubEventStream() {
       LOCAL_HUB_EVENT_REFRESH_TIMER = setTimeout(async () => {
         try {
           const noPendingBrowserChanges = getSyncQueue().length === 0;
-          const authoritativeSupabaseRefresh = reason === 'supabase-sync-now' && noPendingBrowserChanges;
+          const supabaseConfirmedEvent = ['supabase-sync-now','supabase-record-confirmed','cloud-refresh'].includes(reason);
+          const authoritativeSupabaseRefresh = supabaseConfirmedEvent && noPendingBrowserChanges;
           await downloadOnlineRecords(false, authoritativeSupabaseRefresh, true, false);
         } catch (error) {
           console.warn('Shared clinic refresh skipped:', error.message || error);
