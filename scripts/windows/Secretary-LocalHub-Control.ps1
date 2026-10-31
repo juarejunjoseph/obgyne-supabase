@@ -20,6 +20,33 @@ function Get-Port8787Owner {
   return Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 }
 
+function Ensure-StaffShortcut {
+  try {
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    $shell = New-Object -ComObject WScript.Shell
+
+    $staffScript = Join-Path $RepoRoot 'scripts\windows\Staff-Open-Clinic.ps1'
+    $staffShortcutPath = Join-Path $desktop 'OB-Gyne Clinic Portal.lnk'
+    $staffShortcut = $shell.CreateShortcut($staffShortcutPath)
+    $staffShortcut.TargetPath = 'powershell.exe'
+    $staffShortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $staffScript + '"'
+    $staffShortcut.WorkingDirectory = $RepoRoot
+    $staffShortcut.Description = 'Open the OB-Gyne Clinic Portal'
+    $staffShortcut.Save()
+
+    $adminShortcutPath = Join-Path $desktop 'OB-Gyne Local Hub Control (Admin).lnk'
+    $adminCmd = Join-Path $RepoRoot 'scripts\windows\Secretary-LocalHub-Control.cmd'
+    $adminShortcut = $shell.CreateShortcut($adminShortcutPath)
+    $adminShortcut.TargetPath = $adminCmd
+    $adminShortcut.WorkingDirectory = $RepoRoot
+    $adminShortcut.Description = 'Administrator controls for the OB-Gyne Clinic Local Hub'
+    $adminShortcut.Save()
+
+    $oldShortcut = Join-Path $desktop 'OB-Gyne Local Hub Control.lnk'
+    if (Test-Path $oldShortcut) { Remove-Item $oldShortcut -Force -ErrorAction SilentlyContinue }
+  } catch {}
+}
+
 function Get-LanIp {
   $ip = Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'Wi-Fi' -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '169.254*' } | Select-Object -First 1 -ExpandProperty IPAddress
   if (-not $ip) {
@@ -91,7 +118,7 @@ while ($true) {
       Start-Sleep -Seconds 2
     }
     '3' {
-      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript | Out-Host
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript -ManualStop | Out-Host
       Start-Sleep -Seconds 1
     }
     '4' { Start-Sleep -Milliseconds 300 }
@@ -118,6 +145,8 @@ while ($true) {
       Set-Location $RepoRoot
       git pull origin main | Out-Host
       npm install | Out-Host
+      Ensure-StaffShortcut
+      Write-Host 'Staff shortcut updated: OB-Gyne Clinic Portal' -ForegroundColor Green
       Write-Host 'Update finished. Restarting Local Hub...' -ForegroundColor Cyan
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript | Out-Host
       Start-Sleep -Seconds 1
