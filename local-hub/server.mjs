@@ -469,9 +469,13 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(404, { 'content-type':'text/plain; charset=utf-8' });
       return res.end('Not found');
     }
+    const ext = path.extname(file).toLowerCase();
+    const noStoreExtensions = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest']);
     res.writeHead(200, {
-      'content-type':mime[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'cache-control':path.basename(file)==='index.html' ? 'no-store' : 'no-cache'
+      'content-type':mime[ext] || 'application/octet-stream',
+      // Local Hub files are served from this PC and are fast. Never let the
+      // browser reuse an older JS/CSS build after an administrator update.
+      'cache-control':noStoreExtensions.has(ext) ? 'no-store, max-age=0' : 'private, max-age=3600'
     });
     fs.createReadStream(file).pipe(res);
   } catch (error) {
