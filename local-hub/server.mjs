@@ -252,9 +252,19 @@ async function flushQueue() {
 function safeStaticPath(urlPath) {
   let requested = decodeURIComponent(urlPath.split('?')[0] || '/');
   if (requested === '/') requested = '/index.html';
+
+  const segments = requested.split('/').filter(Boolean);
+  const blockedSegments = new Set([
+    '.git', 'node_modules', 'local-hub-data', 'local-hub',
+    'database', 'scripts', 'netlify'
+  ]);
+
+  if (segments.some(segment => segment.startsWith('.') || blockedSegments.has(segment))) {
+    return null;
+  }
+
   const target = path.resolve(ROOT, '.' + requested);
   if (!target.startsWith(ROOT)) return null;
-  if (target.includes(path.sep + '.git' + path.sep) || target.includes(path.sep + 'node_modules' + path.sep) || target.includes(path.sep + 'local-hub-data' + path.sep)) return null;
   return target;
 }
 
