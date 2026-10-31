@@ -897,6 +897,13 @@ function canRunQuietCloudPull() {
   if (document.hidden) return false;
   if (typeof state !== 'undefined' && !state.loggedIn) return false;
   if (typeof state !== 'undefined' && state.view === 'formEditor') return false;
+
+  const active = document.activeElement;
+  if (active && (
+    active.matches?.('input, textarea, select') ||
+    active.isContentEditable
+  )) return false;
+
   const modal = document.getElementById('modalMount');
   if (modal && modal.innerHTML.trim()) return false;
   return true;
@@ -935,6 +942,7 @@ async function checkForCloudChanges(force = false) {
 }
 
 function startCloudChangeWatcher() {
+  if (typeof state !== 'undefined' && !state.loggedIn) return;
   if (CLOUD_WATCH_TIMER) clearInterval(CLOUD_WATCH_TIMER);
 
   if (isRunningFromLocalHub()) {
@@ -1036,4 +1044,4 @@ document.addEventListener('visibilitychange', () => {
     else checkForCloudChanges(false);
   }
 });
-startCloudChangeWatcher();
+// The watcher starts only after an authenticated session is established by app.js.
