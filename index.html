@@ -8,9 +8,9 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
   <link rel="apple-touch-icon" href="/assets/icon-192.png" />
   <meta name="theme-color" content="#0f766e" />
-  <link rel="stylesheet" href="styles.css?v=27.0.0-alpha.28" />
-  <link rel="stylesheet" href="inventory.css?v=27.0.0-alpha.28" />
-  <link rel="stylesheet" href="dispensing.css?v=27.0.0-alpha.28" />
+  <link rel="stylesheet" href="styles.css?v=27.0.0-alpha.29" />
+  <link rel="stylesheet" href="inventory.css?v=27.0.0-alpha.29" />
+  <link rel="stylesheet" href="dispensing.css?v=27.0.0-alpha.29" />
 </head>
 <body>
   <div id="app"></div>
@@ -23,17 +23,32 @@
       }
     });
   </script>
-  <script src="storage.js?v=27.0.0-alpha.28"></script>
-  <script src="cloud-database.js?v=27.0.0-alpha.28"></script>
-  <script src="users.js?v=27.0.0-alpha.28"></script>
-  <script src="sync.js?v=27.0.0-alpha.28"></script>
-  <script src="inventory.js?v=27.0.0-alpha.28"></script>
-  <script src="dispensing.js?v=27.0.0-alpha.28"></script>
-  <script src="app.js?v=27.0.0-alpha.28"></script>
+  <script src="storage.js?v=27.0.0-alpha.29"></script>
+  <script src="cloud-database.js?v=27.0.0-alpha.29"></script>
+  <script src="users.js?v=27.0.0-alpha.29"></script>
+  <script src="sync.js?v=27.0.0-alpha.29"></script>
+  <script src="inventory.js?v=27.0.0-alpha.29"></script>
+  <script src="dispensing.js?v=27.0.0-alpha.29"></script>
+  <script src="app.js?v=27.0.0-alpha.29"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.28').then(function(reg){ reg.update(); }).catch(console.warn);
+        var isLocalHub = location.port === '8787';
+        if (isLocalHub) {
+          // The Windows Local Hub is already the local/offline cache.
+          // Disable browser service-worker caching here so Staff always gets
+          // one consistent build and never mixes old/new application files.
+          navigator.serviceWorker.getRegistrations().then(function(registrations) {
+            return Promise.all(registrations.map(function(registration) { return registration.unregister(); }));
+          }).catch(console.warn);
+          if ('caches' in window) {
+            caches.keys().then(function(keys) {
+              return Promise.all(keys.filter(function(key) { return key.indexOf('obgyne-portal-') === 0; }).map(function(key) { return caches.delete(key); }));
+            }).catch(console.warn);
+          }
+          return;
+        }
+        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.29').then(function(reg){ reg.update(); }).catch(console.warn);
       });
     }
   </script>
