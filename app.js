@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.20';
+const APP_VERSION = '27.0.0-alpha.21';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -2615,7 +2615,7 @@ function openSystemMenu() {
         </div>
         <div class="modal-body system-menu-list">
           <button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
-            <span class="system-menu-icon">☁</span><span><b>Sync Supabase Now</b><small>Force pending Doctor/Local Hub changes to Supabase, confirm the upload, then refresh shared records for staff</small></span>
+            <span class="system-menu-icon">☁</span><span><b>Sync Supabase Now</b><small>Upload pending changes, confirm Supabase, then download the complete current patient and chart database to all connected clinic devices</small></span>
           </button>
           <button type="button" class="system-menu-btn" onclick="openSyncQueueActivity()">
             <span class="system-menu-icon">☷</span><span><b>Sync Queue & Activity</b><small>View pending records, successful syncs, and recent errors on this device</small></span>
