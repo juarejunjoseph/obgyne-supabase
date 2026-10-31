@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.19';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.20';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -268,6 +268,29 @@ async function sendToSupabaseRecordSync(payload) {
   return result;
 }
 
+async function forceLocalHubSupabaseSync() {
+  if (!isRunningFromLocalHub()) return { ok:true, skipped:true, uploaded:0, remaining:0 };
+
+  const response = await fetch('/local-hub/sync-now', {
+    method:'POST',
+    cache:'no-store',
+    credentials:'include',
+    headers:{ Accept:'application/json' }
+  });
+
+  let result = {};
+  try { result = await response.json(); } catch (error) {}
+
+  if (!response.ok || !result.ok) {
+    const err = new Error(result.error || result.lastCloudError || ('Local Hub Supabase sync returned HTTP ' + response.status));
+    err.status = response.status;
+    err.result = result;
+    throw err;
+  }
+
+  return result;
+}
+
 async function syncPendingRecords(showAlert = false) {
   if (!navigator.onLine) {
     if (showAlert) alert('Device is offline. Records remain safely queued on this device.');
@@ -311,9 +334,14 @@ async function syncPendingRecords(showAlert = false) {
     );
 
     try {
-      await sendToSupabaseRecordSync(item.payload);
+      const result = await sendToSupabaseRecordSync(item.payload);
+
+      if (result && result.localHub && result.cloudSynced === false) {
+        throw new Error(result.message || 'Saved to Local Hub but Supabase confirmation is still pending.');
+      }
+
       markPayloadAsSynced(item.payload, syncedAt);
-      addSyncActivity('synced', item.payload, 'Synced successfully to Supabase.');
+      addSyncActivity('synced', item.payload, result && result.localHub ? 'Confirmed by Supabase through Local Hub.' : 'Synced successfully to Supabase.');
       sent += 1;
     } catch (error) {
       console.error('Supabase record upload failed:', error);
@@ -687,11 +715,20 @@ async function fullTwoWaySync(showAlert = true) {
 
     let uploadResult = { sent: 0, remaining: getSyncQueue().length };
     if (getSyncQueue().length) {
-      setSyncProgress(15, 'Uploading local changes', 'Sending pending records to Supabase…');
+      setSyncProgress(12, 'Uploading browser changes', 'Sending pending records to the Local Hub / Supabase…');
       uploadResult = await syncPendingRecords(false);
     }
 
-    setSyncProgress(65, 'Refreshing from Supabase', 'Downloading the latest shared clinic data…');
+    let hubUpload = { uploaded:0, remaining:0, skipped:true };
+    if (isRunningFromLocalHub()) {
+      setSyncProgress(48, 'Confirming Supabase upload', 'Flushing the Clinic Local Hub queue directly to Supabase…');
+      hubUpload = await forceLocalHubSupabaseSync();
+      if (hubUpload.remaining) {
+        throw new Error('Supabase still has ' + hubUpload.remaining + ' pending Local Hub record(s).');
+      }
+    }
+
+    setSyncProgress(72, 'Refreshing confirmed Supabase data', 'Downloading the latest shared clinic data after upload confirmation…');
     const pulled = await downloadOnlineRecords(false, false, true, showAlert);
 
     localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
@@ -708,7 +745,7 @@ async function fullTwoWaySync(showAlert = true) {
       );
     }
 
-    return { ...pulled, uploaded: uploadResult.sent, pending: uploadResult.remaining };
+    return { ...pulled, uploaded: uploadResult.sent, pending: uploadResult.remaining, hubUploaded:hubUpload.uploaded || 0, hubPending:hubUpload.remaining || 0 };
   } finally {
     window.__fullSyncInProgress = false;
   }
@@ -719,6 +756,9 @@ async function autoCloudSync() {
   try {
     if (getSyncQueue().length) {
       await syncPendingRecords(false);
+    }
+    if (isRunningFromLocalHub()) {
+      try { await forceLocalHubSupabaseSync(); } catch (error) { console.warn('Immediate Local Hub → Supabase confirmation pending:', error.message || error); }
     }
     await checkForCloudChanges(false);
   } catch (error) {
