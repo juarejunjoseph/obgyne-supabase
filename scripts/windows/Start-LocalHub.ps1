@@ -9,6 +9,31 @@ Set-Location $RepoRoot
 $Node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $Node) { throw 'Node.js was not found. Install Node.js LTS first.' }
 
+function Ensure-StaffPortalShortcut {
+  try {
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    $shell = New-Object -ComObject WScript.Shell
+
+    $staffScript = Join-Path $RepoRoot 'scripts\windows\Staff-Open-Clinic.ps1'
+    if (Test-Path $staffScript) {
+      $staffShortcutPath = Join-Path $desktop 'OB-Gyne Clinic Portal.lnk'
+      $staffShortcut = $shell.CreateShortcut($staffShortcutPath)
+      $staffShortcut.TargetPath = 'powershell.exe'
+      $staffShortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $staffScript + '"'
+      $staffShortcut.WorkingDirectory = $RepoRoot
+      $staffShortcut.Description = 'Open the OB-Gyne Clinic Portal'
+      $staffShortcut.Save()
+    }
+
+    $oldShortcut = Join-Path $desktop 'OB-Gyne Local Hub Control.lnk'
+    if (Test-Path $oldShortcut) {
+      Remove-Item $oldShortcut -Force -ErrorAction SilentlyContinue
+    }
+  } catch {}
+}
+
+Ensure-StaffPortalShortcut
+
 $DataDir = Join-Path $RepoRoot 'local-hub-data'
 $StopFlag = Join-Path $DataDir 'manual-stop.flag'
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
