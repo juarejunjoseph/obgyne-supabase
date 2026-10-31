@@ -25,6 +25,16 @@ function Ensure-StaffPortalShortcut {
       $staffShortcut.Save()
     }
 
+    $adminCmd = Join-Path $RepoRoot 'scripts\windows\Secretary-LocalHub-Control.cmd'
+    if (Test-Path $adminCmd) {
+      $adminShortcutPath = Join-Path $desktop 'OB-Gyne Local Hub Control (Admin).lnk'
+      $adminShortcut = $shell.CreateShortcut($adminShortcutPath)
+      $adminShortcut.TargetPath = $adminCmd
+      $adminShortcut.WorkingDirectory = $RepoRoot
+      $adminShortcut.Description = 'Administrator controls for the OB-Gyne Clinic Local Hub'
+      $adminShortcut.Save()
+    }
+
     $oldShortcut = Join-Path $desktop 'OB-Gyne Local Hub Control.lnk'
     if (Test-Path $oldShortcut) {
       Remove-Item $oldShortcut -Force -ErrorAction SilentlyContinue
