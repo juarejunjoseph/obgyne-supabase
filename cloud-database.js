@@ -1,4 +1,4 @@
-const CLOUD_DATABASE_CONFIG_VERSION = '27.0.0-alpha.27';
+const CLOUD_DATABASE_CONFIG_VERSION = '27.0.0-alpha.28';
 
 function getCloudProvider() {
   return String((getSettings().cloudProvider || 'supabase')).trim().toLowerCase();
