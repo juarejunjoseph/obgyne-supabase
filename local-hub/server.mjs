@@ -303,7 +303,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok:true,
         service:'OB-Gyne Clinic Local Hub',
-        version:'27.0.0-alpha.26',
+        version:'27.0.0-alpha.27',
         mode:'clinic-lan',
         queue:queue.length,
         cachedPatients:(snapshot.patients || []).length,
