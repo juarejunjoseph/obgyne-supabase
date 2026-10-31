@@ -320,8 +320,13 @@ async function login() {
     setTimeout(async () => {
       try {
         if (typeof isAdministrator === 'function' && !isAdministrator() && typeof downloadOnlineRecords === 'function' && navigator.onLine) {
+          let replaceWithSupabase = getSyncQueue().length === 0;
+          if (!replaceWithSupabase && typeof syncPendingRecords === 'function') {
+            const upload = await syncPendingRecords(false);
+            replaceWithSupabase = upload.remaining === 0;
+          }
           setSyncProgress(20, 'Loading latest clinic data', 'Downloading the current Supabase patient and chart database…');
-          await downloadOnlineRecords(false, true, true, false);
+          await downloadOnlineRecords(false, replaceWithSupabase, true, false);
           completeSyncProgress();
         }
       } catch (syncError) {
