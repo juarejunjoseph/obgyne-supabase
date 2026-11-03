@@ -255,7 +255,8 @@ function layout() {
         <header class="topbar no-print">
           <h1>${screenTitle()}</h1>
           <div class="topbar-tools">
-            ${notificationBell()}
+            <span data-notification-controls>${notificationBell()}</span>
+            <button type="button" class="notification-bell quick-cloud-refresh" onclick="quickRefreshCloudRecords()" aria-label="Download latest Supabase data" title="Download latest Supabase data">↻</button>
             <span>${esc((getCurrentUser() || {}).fullName || (getCurrentUser() || {}).username || '')} · <span data-sync-live-status>${navigator.onLine ? 'Supabase: Connected' : 'Supabase: Offline'}</span> · v${APP_VERSION}</span>
             <button type="button" class="icon-btn" onclick="openSystemMenu()" aria-label="Open settings and tools" title="Settings and Tools">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.95L14.37 2.8a.49.49 0 0 0-.49-.4h-3.84a.49.49 0 0 0-.49.4l-.36 2.51c-.59.24-1.14.56-1.65.95L5.15 5.3a.49.49 0 0 0-.61.22L2.62 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.09.65-.09.97 0 .31.03.62.08.92l-2.02 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.38.31.61.22l2.38-.96c.51.4 1.07.72 1.66.96l.36 2.5c.04.24.24.41.49.41h3.84c.25 0 .45-.17.49-.41l.36-2.5c.59-.24 1.14-.56 1.65-.95l2.39.95c.23.09.49 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.02-1.59ZM12 15.5A3.5 3.5 0 1 1 12 8a3.5 3.5 0 0 1 0 7.5Z"/></svg>
@@ -878,6 +879,8 @@ function refreshPatientListRows() {
   const summary = document.querySelector('.sidebar-summary');
   if (summary) summary.outerHTML = sidebarTodaySummary();
   updateQueueIndicators();
+  const bell = document.querySelector('[data-notification-controls]');
+  if (bell && !state.notificationPanelOpen) bell.innerHTML = notificationBell();
   return true;
 }
 
@@ -2490,7 +2493,33 @@ function buildStaffRecordNotifications() {
   return items.sort((a,b) => new Date(b.eventTime || 0) - new Date(a.eventTime || 0)).slice(0, 30);
 }
 
+function buildAdminNewPatientNotifications() {
+  const user = getCurrentUser() || {};
+  const key = 'obgyne_admin_patient_alerts_v1_' + (user.id || user.username || 'admin');
+  const patients = getPatients();
+  const stored = readLocal(key, null);
+  if (!stored || !Array.isArray(stored.knownIds) || !Array.isArray(stored.items)) {
+    writeLocal(key, { startedAt: new Date().toISOString(), knownIds: patients.map(patient => patient.id), items: [] });
+    return [];
+  }
+  const known = new Set(stored.knownIds);
+  const unseen = patients.filter(patient => patient.id && !known.has(patient.id));
+  // Initial downloads on a new device must not announce historical patients.
+  const startedAt = Date.parse(stored.startedAt || 0);
+  const added = unseen.filter(patient => !patient.createdAt || Date.parse(patient.createdAt) >= startedAt);
+  unseen.forEach(patient => known.add(patient.id));
+  const activeIds = new Set(patients.map(patient => patient.id));
+  const items = [...added.map(patient => ({
+    id: 'admin-new-patient-' + patient.id, priority: 'info', title: 'New Patient',
+    message: `${patient.name || 'Patient'} was added to the patient list.`,
+    patientId: patient.id, eventTime: patient.createdAt || new Date().toISOString()
+  })), ...stored.items].filter(item => activeIds.has(item.patientId)).slice(0, 100);
+  writeLocal(key, { startedAt: stored.startedAt || new Date().toISOString(), knownIds: Array.from(known), items });
+  return items;
+}
+
 function buildNotifications() {
+  if (typeof isAdministrator === 'function' && isAdministrator()) return buildAdminNewPatientNotifications();
   const settings = getNotificationSettings();
   const items = [];
   const today = new Date();
@@ -2749,6 +2778,22 @@ function openSyncQueueActivity() {
     </div>`;
 }
 
+let QUICK_CLOUD_REFRESH_IN_PROGRESS = false;
+async function quickRefreshCloudRecords() {
+  if (QUICK_CLOUD_REFRESH_IN_PROGRESS) return;
+  QUICK_CLOUD_REFRESH_IN_PROGRESS = true;
+  document.querySelectorAll('.quick-cloud-refresh').forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
+  try {
+    await downloadOnlineRecords(false, false, false, false);
+    toast('Latest Supabase records downloaded. Unsent changes are preserved.', 'success');
+  } catch (error) {
+    toast('Refresh failed: ' + (error.message || error), 'error');
+  } finally {
+    QUICK_CLOUD_REFRESH_IN_PROGRESS = false;
+    document.querySelectorAll('.quick-cloud-refresh').forEach(button => { button.disabled = false; button.removeAttribute('aria-busy'); });
+  }
+}
+
 async function downloadLatestDataForStaff() {
   if (typeof downloadOnlineRecords !== 'function') {
     return alert('Latest-data download is unavailable. Refresh the portal and try again.');
@@ -2972,7 +3017,7 @@ async function deletePatient(id) {
   };
 
   // ONLINE: delete from Supabase first so local and cloud cannot diverge.
-  if (navigator.onLine && typeof isCloudDatabaseEnabled === 'function' && isCloudDatabaseEnabled()) {
+  if (navigator.onLine && typeof isOnlineSyncEnabled === 'function' && isOnlineSyncEnabled()) {
     try {
       setSyncProgress(15, 'Deleting patient', 'Removing the patient from Supabase…');
       await sendToSupabaseRecordSync(payload);

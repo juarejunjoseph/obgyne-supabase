@@ -845,3 +845,7 @@ button.appointment-day:disabled { cursor:default; }
 .admitting-orders-print ul,.admitting-orders-print ol{margin:0 0 11px 22px}
 
 .reconciliation-review-note{padding:10px 12px;margin:10px 0;background:#f0fdf4;border-left:4px solid #159447}.positive{color:#15803d;font-weight:700}.negative{color:#dc2626;font-weight:700}.matched{color:#475569;font-weight:700}
+
+/* Notifications use the requested light appearance. */
+.notification-panel,.notification-panel .notification-item,.notification-panel .notification-head,.notification-panel .notification-empty{color-scheme:light;background:#fff!important;color:#0f172a!important}
+.notification-panel p,.notification-panel b{color:#0f172a!important}.quick-cloud-refresh:disabled{opacity:.5;cursor:wait}

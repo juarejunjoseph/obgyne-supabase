@@ -510,6 +510,7 @@ export async function handler(event) {
 
     const payload = {
       ok: true,
+      completeClinicalSnapshot: true,
       revision,
       patients: patientRows.map(snakeToPatient),
       charts,

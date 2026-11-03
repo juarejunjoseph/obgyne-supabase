@@ -763,6 +763,21 @@ async function testCloudConnection(showAlert = true) {
   return testDatabaseConnection(showAlert);
 }
 
+function confirmedPatientsMissingFromSnapshot(result, localPatients, queue) {
+  // Absence is meaningful only in a complete, successful, fresh cloud read.
+  if (!result.ok || result.completeClinicalSnapshot !== true || !Array.isArray(result.patients) ||
+      (result.localHub && result.freshFromSupabase !== true)) return [];
+  const cloudIds = new Set(result.patients.map(patient => patient.id).filter(Boolean));
+  const pendingIds = new Set();
+  queue.forEach(item => {
+    const payload = item.payload || {}, data = payload.data || {};
+    if (payload.type === 'patient') pendingIds.add(data.id);
+    if (payload.type === 'chart' || payload.type === 'appointment') pendingIds.add(data.patientId);
+  });
+  return localPatients.filter(patient => patient.id && !cloudIds.has(patient.id) &&
+    !pendingIds.has(patient.id) && patient.syncStatus === 'synced' && patient.syncedAt).map(patient => patient.id);
+}
+
 async function performDownloadOnlineRecords(showAlert = true, replaceLocal = false, quiet = false, allowAuthorize = false) {
   if (!navigator.onLine) throw new Error('Device is offline.');
   if (!isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled in Settings.');
@@ -776,6 +791,9 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
     const cloudAppointments = (result.appointments || []).map(normalizeCloudAppointment).filter(item => item.id);
 
     const deletedPatientIds = new Set((result.deletedPatients || []).map(x => x && x.id).filter(Boolean));
+    confirmedPatientsMissingFromSnapshot(result, getPatients(), getSyncQueue()).forEach(id => deletedPatientIds.add(id));
+    // A queued local deletion must not reappear while waiting for its upload.
+    getSyncQueue().filter(item => item.payload?.type === 'patient_delete').forEach(item => deletedPatientIds.add(item.payload.data.id));
     const deletedChartIds = new Set((result.deletedCharts || []).map(x => x && x.id).filter(Boolean));
     const deletedAppointmentIds = new Set((result.deletedAppointments || []).map(x => x && x.id).filter(Boolean));
 
