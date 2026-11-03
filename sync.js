@@ -354,7 +354,14 @@ async function performSyncPendingRecords(showAlert = false) {
         throw new Error(result.message || 'Saved to Local Hub but Supabase confirmation is still pending.');
       }
 
-      markPayloadAsSynced(item.payload, syncedAt);
+      // An edited record may have been re-queued while the old version was
+      // in flight. Do not mark that newer local edit as confirmed.
+      const newerQueuedVersion = getSyncQueue().some(live =>
+        live.queueId !== item.queueId &&
+        live.payload?.type === item.payload?.type &&
+        live.payload?.data?.id === item.payload?.data?.id
+      );
+      if (!newerQueuedVersion) markPayloadAsSynced(item.payload, syncedAt);
       if (result && result.revision) {
         localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
       }
@@ -855,7 +862,7 @@ async function fullTwoWaySync(showAlert = true) {
     }
 
     setSyncProgress(72, 'Downloading complete Supabase database', 'Loading all current patients, chart history, appointments, users, and shared clinic records…');
-    const pulled = await downloadOnlineRecords(false, true, true, showAlert);
+    const pulled = await downloadOnlineRecords(false, false, true, showAlert);
 
     localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
     completeSyncProgress();
