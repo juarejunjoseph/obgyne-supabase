@@ -1,4 +1,4 @@
-const CLOUD_SYNC_VERSION = '27.0.0-alpha.29';
+const CLOUD_SYNC_VERSION = '27.0.0-alpha.33';
 
 const SYNC_KEYS = {
   queue: 'obgyne_sync_queue_v4',
@@ -6,7 +6,9 @@ const SYNC_KEYS = {
   lastPull: 'obgyne_last_pull_v2',
   cloudRevision: 'obgyne_cloud_revision_v1',
   lastCloudCheck: 'obgyne_last_cloud_check_v1',
-  activity: 'obgyne_sync_activity_v1'
+  activity: 'obgyne_sync_activity_v1',
+  pausedInventory: 'obgyne_paused_inventory_uploads_v1',
+  inventoryUnsupported: 'obgyne_inventory_upload_unsupported_v1'
 };
 
 const SYNC_VISUAL_STATE = { active: false, percent: 0, message: '', detail: '' };
@@ -61,6 +63,33 @@ function getSyncActivity() {
   } catch (error) {
     return [];
   }
+}
+
+function getPausedInventoryUploads() {
+  const rows = JSON.parse(localStorage.getItem(SYNC_KEYS.pausedInventory) || '[]');
+  if (!Array.isArray(rows)) throw new Error('The saved inventory upload list could not be read.');
+  return rows;
+}
+
+function pauseInventoryUpload(item, reason) {
+  const rows = getPausedInventoryUploads();
+  // Persist the complete item before removing it from the active queue.
+  // If storage fails, the caller keeps it pending instead of losing work.
+  if (!rows.some(row => row.queueId === item.queueId && JSON.stringify(row.payload) === JSON.stringify(item.payload))) {
+    rows.push({ ...item, pausedAt: new Date().toISOString(), reason });
+    localStorage.setItem(SYNC_KEYS.pausedInventory, JSON.stringify(rows));
+  }
+  addSyncActivity('paused', item.payload, reason + ' Saved on this browser outside the active upload queue.');
+}
+
+function exportPausedInventoryUploads() {
+  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), items: getPausedInventoryUploads() }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'obgyne-paused-inventory-uploads.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function syncRecordLabel(payload) {
@@ -125,6 +154,16 @@ function cleanupLegacySystemQueue() {
 function addToSyncQueue(payload) {
   if (!payload || !payload.type || !payload.data) return;
 
+  if (payload.type === 'inventory_record' && localStorage.getItem(SYNC_KEYS.inventoryUnsupported) === '1') {
+    try {
+      pauseInventoryUpload({ queueId: createId('QUEUE'), payload, createdAt: new Date().toISOString() }, 'Inventory uploads are unavailable on the server.');
+      updateQueueIndicators();
+      return;
+    } catch (error) {
+      console.warn('Inventory upload could not be paused safely; keeping it in the active queue.', error);
+    }
+  }
+
   const recordId = payload.data.id || (payload.data.record && Object.entries(payload.data.record).find(([k,v]) => (/Id$/.test(k) || ['medicineId','batchId','ledgerId','auditLogId'].includes(k)) && v)?.[1]) || '';
   const queue = getSyncQueue().filter(item => {
     const current = item && item.payload ? item.payload : {};
@@ -152,7 +191,13 @@ function getAppsScriptUrl() {
 }
 
 function isOnlineSyncEnabled() {
-  return isCloudDatabaseEnabled();
+  // The two supported portals proxy all operational requests through their
+  // authenticated sync endpoints. Browser-only Supabase URL/anon settings
+  // must not silently disable downloading newly-created patient records.
+  const host = String(window.location.hostname || '').toLowerCase();
+  return isRunningFromLocalHub() ||
+    host === 'obgyne-patient-portalv2.netlify.app' ||
+    isCloudDatabaseEnabled();
 }
 
 function isCloudDatabaseEnabled() {
@@ -325,6 +370,7 @@ async function performSyncPendingRecords(showAlert = false) {
 
   const remaining = [];
   let sent = 0;
+  let paused = 0;
   const totalItems = queue.length;
   const standaloneUpload = !window.__fullSyncInProgress;
 
@@ -348,6 +394,11 @@ async function performSyncPendingRecords(showAlert = false) {
     );
 
     try {
+      if (item.payload?.type === 'inventory_record' && localStorage.getItem(SYNC_KEYS.inventoryUnsupported) === '1') {
+        pauseInventoryUpload(item, 'Inventory uploads are unavailable on the server.');
+        paused += 1;
+        continue;
+      }
       const result = await sendToSupabaseRecordSync(item.payload);
 
       if (result && result.localHub && result.cloudSynced === false) {
@@ -362,15 +413,25 @@ async function performSyncPendingRecords(showAlert = false) {
         live.payload?.data?.id === item.payload?.data?.id
       );
       if (!newerQueuedVersion) markPayloadAsSynced(item.payload, syncedAt);
-      if (result && result.revision) {
-        localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
-      }
+      // A write acknowledgement is not a downloaded snapshot. Keep the
+      // read cursor unchanged so other devices' intervening edits are pulled.
       addSyncActivity('synced', item.payload, result && result.localHub ? 'Confirmed by Supabase through Local Hub.' : 'Synced successfully to Supabase.');
       if (item.payload && item.payload.type === 'chart' && typeof isAdministrator === 'function' && isAdministrator() && typeof toast === 'function') {
         toast('Clinical record confirmed in Supabase. Staff will receive it automatically.', 'success');
       }
       sent += 1;
     } catch (error) {
+      if (item.payload?.type === 'inventory_record' && error?.status === 400 &&
+          /^Unsupported sync payload type:\s*inventory_record\.?$/i.test(String(error.message || ''))) {
+        try {
+          pauseInventoryUpload(item, error.message);
+          localStorage.setItem(SYNC_KEYS.inventoryUnsupported, '1');
+          paused += 1;
+          continue;
+        } catch (storageError) {
+          console.warn('Inventory upload stays pending because its recovery copy could not be saved.', storageError);
+        }
+      }
       console.error('Supabase record upload failed:', error);
       addSyncActivity('error', item.payload, error && error.message ? error.message : 'Unknown sync error.');
 
@@ -409,7 +470,7 @@ async function performSyncPendingRecords(showAlert = false) {
   localStorage.setItem(SYNC_KEYS.lastSync, syncedAt);
   updateQueueIndicators();
 
-  if (typeof render === 'function') render();
+  if (sent > 0) scheduleDeferredCloudRender();
 
   if (standaloneUpload) {
     if (pendingCount) failSyncProgress();
@@ -417,10 +478,10 @@ async function performSyncPendingRecords(showAlert = false) {
   }
 
   if (showAlert) {
-    alert(`Upload finished. Sent: ${sent}. Remaining: ${pendingCount}.`);
+    alert(`Upload finished. Sent: ${sent}. Remaining: ${pendingCount}. Inventory paused: ${paused}.`);
   }
 
-  return { sent, remaining: pendingCount };
+  return { sent, remaining: pendingCount, paused };
 }
 
 async function authorizeSupabaseSyncSession(showAlert = true, tokenOverride = '') {
@@ -947,6 +1008,14 @@ function scheduleDeferredCloudRender() {
   clearTimeout(DEFERRED_UI_RENDER_TIMER);
   DEFERRED_UI_RENDER_TIMER = setTimeout(() => {
     if (!window.__obgDeferredUiRender) return;
+    const modal = document.getElementById('modalMount');
+    if (typeof state !== 'undefined' && state.loggedIn && state.view === 'patients' &&
+        !document.hidden && !window.__obgPrintInProgress &&
+        !(modal && modal.innerHTML.trim()) && Date.now() - LAST_USER_ACTIVITY_AT >= 3500 &&
+        typeof refreshPatientListRows === 'function' && refreshPatientListRows()) {
+      window.__obgDeferredUiRender = false;
+      return;
+    }
     if (!isUiSafeForBackgroundRender()) {
       scheduleDeferredCloudRender();
       return;
@@ -1013,7 +1082,7 @@ async function checkForCloudChanges(force = false) {
   if (!canRunQuietCloudPull()) return null;
   const now = Date.now();
   const lastCheck = Number(localStorage.getItem(SYNC_KEYS.lastCloudCheck) || 0);
-  const minimumInterval = isRunningFromLocalHub() ? 2500 : 4000;
+  const minimumInterval = 2500;
   if (!force && now - lastCheck < minimumInterval) return null;
 
   CLOUD_CHECK_IN_PROGRESS = true;
@@ -1029,7 +1098,9 @@ async function checkForCloudChanges(force = false) {
     // after an older client uploaded records without updating the revision).
     const lastPullAt = Date.parse(localStorage.getItem(SYNC_KEYS.lastPull) || '') || 0;
     const onlinePortal = !isRunningFromLocalHub();
-    const reconciliationDue = onlinePortal && Date.now() - lastPullAt > 60000;
+    // The Local Hub can return a cached revision when its cloud connection
+    // recovers; always reconcile on a bounded interval as a safety net.
+    const reconciliationDue = Date.now() - lastPullAt > (onlinePortal ? 30000 : 15000);
     const cloudCount = Number(result.patientCount);
     const countMismatch = onlinePortal && Number.isFinite(cloudCount) && cloudCount > getPatients().length;
     // Only the online portal uses count-based recovery. Avoid repeated full
@@ -1072,11 +1143,11 @@ function startCloudChangeWatcher() {
     // Poll only as a fallback. The Local Hub event stream handles local
     // changes immediately, while this check notices Doctor/cloud updates.
     // The UI is never rebuilt while Staff is typing, editing, or printing.
-    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 3000);
-    setTimeout(() => checkForCloudChanges(true), 1200);
+    CLOUD_WATCH_TIMER = setInterval(() => autoCloudSync(), 3000);
+    setTimeout(() => autoCloudSync(), 1200);
   } else {
-    CLOUD_WATCH_TIMER = setInterval(() => checkForCloudChanges(false), 5000);
-    setTimeout(() => checkForCloudChanges(true), 1500);
+    CLOUD_WATCH_TIMER = setInterval(() => autoCloudSync(), 3000);
+    setTimeout(() => autoCloudSync(), 1500);
   }
 }
 
@@ -1149,6 +1220,21 @@ function updateQueueIndicators() {
   }
   const progressQueue = document.getElementById('syncProgressQueue');
   if (progressQueue) progressQueue.textContent = String(count);
+  // Update confirmation dots without rebuilding a patient form or stealing focus.
+  if (typeof getPatients === 'function') {
+    const patients = new Map(getPatients().map(patient => [patient.id, patient]));
+    const pendingIds = new Set(getSyncQueue().filter(item => item.payload?.type === 'patient').map(item => item.payload.data?.id));
+    document.querySelectorAll('[data-sync-patient-id]').forEach(element => {
+      const patient = patients.get(element.getAttribute('data-sync-patient-id'));
+      if (!patient) return;
+      const status = String(patient.syncStatus || '').toLowerCase();
+      const pending = pendingIds.has(patient.id) || /pending|queue/.test(status);
+      const failed = /error|fail/.test(status);
+      element.classList.remove('sync-ok-dot', 'sync-pending-dot', 'sync-error-dot');
+      element.classList.add(failed ? 'sync-error-dot' : pending ? 'sync-pending-dot' : 'sync-ok-dot');
+      element.title = failed ? 'Sync Error' : pending ? 'Pending Sync' : 'Synced';
+    });
+  }
 }
 
 cleanupLegacySystemQueue();

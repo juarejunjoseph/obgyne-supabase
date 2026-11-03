@@ -168,6 +168,11 @@ function loginScreen() {
           <label>Password</label>
           <input id="loginPassword" name="password" type="password" autocomplete="current-password" value="" placeholder="Enter password">
         </div>
+        <div class="field" id="loginTokenField" style="display:none">
+          <label>Initial Admin Token (first authorization only)</label>
+          <input id="loginInitialToken" type="password" autocomplete="off" placeholder="Enter clinic token once">
+          <p class="help-text">The token is verified by the server and is never stored in this browser.</p>
+        </div>
         <button type="button" class="btn btn-primary btn-full" onclick="login()">Login</button>
         <p id="loginError" class="status-bad"></p>
       </div>
@@ -311,6 +316,39 @@ async function login() {
     if (!user) {
       error.textContent = 'Invalid username, password, or inactive account.';
       return;
+    }
+    // The clinic token is needed only when this browser has no valid server session.
+    // Never save the token or a substitute for it in localStorage.
+    if (navigator.onLine && typeof requestSupabaseSnapshot === 'function') {
+      try {
+        await requestSupabaseSnapshot('ping', false);
+      } catch (authError) {
+        if (authError && authError.status === 401) {
+          const field = document.getElementById('loginTokenField');
+          const token = String((document.getElementById('loginInitialToken') || {}).value || '').trim();
+          if (!token) {
+            if (field) field.style.display = '';
+            error.textContent = 'First-time authorization required. Enter the Initial Admin Token once to enable Supabase sync.';
+            return;
+          }
+          try {
+            const authorized = await authorizeSupabaseSyncSession(false, token);
+            if (!authorized) {
+              error.textContent = 'Invalid Initial Admin Token. Please try again.';
+              return;
+            }
+          } catch (tokenError) {
+            error.textContent = 'Could not authorize Supabase sync: ' + (tokenError.message || tokenError);
+            return;
+          } finally {
+            const input = document.getElementById('loginInitialToken');
+            if (input) input.value = '';
+          }
+        } else {
+          error.textContent = 'Cannot verify cloud connection. Please retry when connected.';
+          return;
+        }
+      }
     }
     localStorage.setItem(DB_KEYS.session, 'true');
     state.loggedIn = true;
@@ -786,7 +824,7 @@ function patientListScreen() {
       <td class="patient-date">${esc(shortDate(p))}</td>
       <td class="patient-name-cell">
         <strong>${esc(p.name || p.patientName || p.fullName || '-')}</strong>
-        <span class="patient-sync-inline ${syncCls}" title="${esc(syncLabel)}"></span>
+        <span class="patient-sync-inline ${syncCls}" data-sync-patient-id="${attr(p.id)}" title="${esc(syncLabel)}"></span>
       </td>
       <td>${esc(p.age || '-')}</td>
       <td>${esc(p.sex || '-')}</td>
@@ -826,6 +864,21 @@ function patientListScreen() {
       </div>
     </div>
   </div>`;
+}
+
+function refreshPatientListRows() {
+  const currentBody = document.querySelector('.patient-list-page tbody');
+  if (!currentBody) return false;
+  const template = document.createElement('template');
+  template.innerHTML = patientListScreen();
+  const incomingBody = template.content.querySelector('tbody');
+  if (!incomingBody) return false;
+  // Preserve the search input, caret, sort controls and table scroll position.
+  currentBody.replaceChildren(...incomingBody.childNodes);
+  const summary = document.querySelector('.sidebar-summary');
+  if (summary) summary.outerHTML = sidebarTodaySummary();
+  updateQueueIndicators();
+  return true;
 }
 
 function setPatientListSort(field) {
@@ -1977,25 +2030,6 @@ function settingsScreen() {
         <label class="check-item"><input id="set_realtimeEnabled" type="checkbox" ${s.realtimeEnabled !== false ? 'checked' : ''}> Enable Realtime Updates</label>
       </div>
 
-      <div style="margin-top:16px;padding:14px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#f8fafc">
-        <h3 style="margin:0 0 6px;font-size:15px">One-Time Device Authorization</h3>
-        <p class="help-text" style="margin:0 0 10px">Authorize this computer once for automatic Supabase sync. Enter the clinic Sync Authorization Token and your current administrator password. Neither value is saved in the portal.</p>
-        <div class="form-grid">
-          <div class="field">
-            <label>Sync Authorization Token</label>
-            <input id="set_syncAuthorizationToken" type="password" value="" placeholder="Enter one-time clinic token" autocomplete="new-password">
-          </div>
-          <div class="field">
-            <label>Current User Password</label>
-            <input id="set_syncAuthorizationPassword" type="password" value="" placeholder="Enter your login password" autocomplete="current-password">
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button type="button" class="btn btn-success" onclick="authorizeSupabaseSyncFromSettings()">Authorize This Device</button>
-          <span id="syncAuthorizationStatus" class="help-text">Required once per browser/device.</span>
-        </div>
-      </div>
-
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border,#e5e7eb)">
         <h3 style="margin:0 0 8px;font-size:15px">Clinic Local Hub</h3>
         <p class="help-text">Run the Local Hub on one clinic computer to share the portal over the same Wi-Fi. Use that computer's clinic-Wi-Fi address, for example <b>http://192.168.1.20:8787</b>. The hub keeps a local cache and local pending queue, then forwards changes to Supabase when internet is available.</p>
@@ -2658,6 +2692,7 @@ function syncQueueItemDetails(item) {
 function openSyncQueueActivity() {
   const queue = typeof getSyncQueue === 'function' ? getSyncQueue() : [];
   const activity = typeof getSyncActivity === 'function' ? getSyncActivity() : [];
+  const pausedInventory = typeof getPausedInventoryUploads === 'function' ? getPausedInventoryUploads() : [];
 
   const queueRows = queue.length
     ? queue.map(item => {
@@ -2700,6 +2735,11 @@ function openSyncQueueActivity() {
             <p class="help-text">Stored only on this browser for troubleshooting. Up to the latest 100 events are retained.</p>
             <div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>Type</th><th>Record</th><th>Status</th><th>Message</th></tr></thead><tbody>${activityRows}</tbody></table></div>
           </div>
+          ${pausedInventory.length ? `<div class="card" style="margin-top:14px">
+            <h3 style="margin-top:0">Paused Inventory Uploads (${pausedInventory.length})</h3>
+            <p class="help-text">Inventory uploads are unavailable. These records remain saved on this browser outside the active queue. Patient synchronization continues.</p>
+            <button type="button" class="btn" onclick="exportPausedInventoryUploads()">Save Paused Inventory Backup</button>
+          </div>` : ''}
         </div>
         <div class="modal-foot">
           <button type="button" class="btn" onclick="closeModal()">Close</button>
@@ -2710,20 +2750,15 @@ function openSyncQueueActivity() {
 }
 
 async function downloadLatestDataForStaff() {
-  if (typeof hardRefreshFromSupabase !== 'function') {
+  if (typeof downloadOnlineRecords !== 'function') {
     return alert('Latest-data download is unavailable. Refresh the portal and try again.');
   }
 
   try {
     if (!navigator.onLine) throw new Error('Device is offline.');
     if (typeof isOnlineSyncEnabled === 'function' && !isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled.');
-    // Upload queued changes first; never overwrite or discard pending work.
-    if (typeof getSyncQueue === 'function' && getSyncQueue().length) {
-      const upload = await syncPendingRecords(false);
-      if (upload.remaining) throw new Error(upload.remaining + ' pending local record(s). Upload them before re-downloading.');
-    }
     // Non-destructive recovery: merge by stable ID rather than replacing
-    // the local database. A failed cloud request leaves local data untouched.
+    // the local database. Keep pending uploads while receiving other devices' work.
     const pulled = await downloadOnlineRecords(false, false, false, false);
     state.notificationPanelOpen = false;
     alert('Latest Supabase records merged successfully.\\n\\nPatients: ' + pulled.patients + '\\nCharts: ' + pulled.charts + '\\nAppointments: ' + pulled.appointments);

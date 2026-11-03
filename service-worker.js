@@ -1,23 +1,26 @@
-const CACHE_NAME = 'obgyne-portal-simple-cache-v27-0-0-alpha-30';
+const CACHE_NAME = 'obgyne-portal-simple-cache-v27-0-0-alpha-33';
 const APP_FILES = [
   '/',
   '/index.html',
-  '/styles.css?v=27.0.0-alpha.30',
-  '/inventory.css?v=27.0.0-alpha.30',
-  '/dispensing.css?v=27.0.0-alpha.30',
-  '/storage.js?v=27.0.0-alpha.30',
-  '/cloud-database.js?v=27.0.0-alpha.30',
-  '/sync.js?v=27.0.0-alpha.30',
-  '/users.js?v=27.0.0-alpha.30',
-  '/inventory.js?v=27.0.0-alpha.30',
-  '/dispensing.js?v=27.0.0-alpha.30',
-  '/app.js?v=27.0.0-alpha.30',
+  '/styles.css?v=27.0.0-alpha.33',
+  '/inventory.css?v=27.0.0-alpha.33',
+  '/dispensing.css?v=27.0.0-alpha.33',
+  '/storage.js?v=27.0.0-alpha.33',
+  '/cloud-database.js?v=27.0.0-alpha.33',
+  '/sync.js?v=27.0.0-alpha.33',
+  '/users.js?v=27.0.0-alpha.33',
+  '/inventory.js?v=27.0.0-alpha.33',
+  '/dispensing.js?v=27.0.0-alpha.33',
+  '/app.js?v=27.0.0-alpha.33',
   '/manifest.json',
   '/assets/logo.png',
   '/assets/icon-32.png',
   '/assets/icon-192.png',
   '/assets/icon-512.png'
 ];
+// Only the application shell belongs in the offline cache. Authenticated
+// snapshots and Local Hub responses must always reach the live server.
+const APP_PATHS = new Set(APP_FILES.map(path => new URL(path, self.location.origin).pathname));
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)));
@@ -26,7 +29,9 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.map(key => key !== CACHE_NAME ? caches.delete(key) : null)))
+    caches.keys().then(keys => Promise.all(keys.map(key =>
+      key.startsWith('obgyne-portal-') && key !== CACHE_NAME ? caches.delete(key) : null
+    )))
   );
   self.clients.claim();
 });
@@ -34,6 +39,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || !APP_PATHS.has(url.pathname)) return;
   const isCore = url.origin === self.location.origin && (
     url.pathname === '/' || url.pathname.endsWith('/index.html') ||
     url.pathname.endsWith('/app.js') || url.pathname.endsWith('/styles.css') ||
@@ -46,10 +52,14 @@ self.addEventListener('fetch', event => {
       fetch(event.request, { cache: 'no-store' })
         .then(response => {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+          if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
           return response;
         })
-        .catch(() => caches.match(event.request).then(r => r || caches.match('/index.html')))
+        .catch(() => caches.match(event.request).then(r => {
+          if (r) return r;
+          if (event.request.mode === 'navigate') return caches.match('/index.html');
+          return Response.error();
+        }))
     );
     return;
   }
@@ -57,7 +67,7 @@ self.addEventListener('fetch', event => {
   event.respondWith(
     caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
       const copy = response.clone();
-      caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
       return response;
     }))
   );

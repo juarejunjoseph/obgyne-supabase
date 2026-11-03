@@ -3,7 +3,12 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 const json = (statusCode, body, extraHeaders = {}) => ({
   statusCode,
-  headers: { 'content-type': 'application/json; charset=utf-8', ...extraHeaders },
+  headers: {
+    'content-type': 'application/json; charset=utf-8',
+    'Cache-Control': 'private, no-store, max-age=0',
+    'Netlify-CDN-Cache-Control': 'no-store',
+    ...extraHeaders
+  },
   body: JSON.stringify(body)
 });
 
