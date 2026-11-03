@@ -2015,25 +2015,6 @@ function settingsScreen() {
         <label class="check-item"><input id="set_realtimeEnabled" type="checkbox" ${s.realtimeEnabled !== false ? 'checked' : ''}> Enable Realtime Updates</label>
       </div>
 
-      <div style="margin-top:16px;padding:14px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#f8fafc">
-        <h3 style="margin:0 0 6px;font-size:15px">One-Time Device Authorization</h3>
-        <p class="help-text" style="margin:0 0 10px">Authorize this computer once for automatic Supabase sync. Enter the clinic Sync Authorization Token and your current administrator password. Neither value is saved in the portal.</p>
-        <div class="form-grid">
-          <div class="field">
-            <label>Sync Authorization Token</label>
-            <input id="set_syncAuthorizationToken" type="password" value="" placeholder="Enter one-time clinic token" autocomplete="new-password">
-          </div>
-          <div class="field">
-            <label>Current User Password</label>
-            <input id="set_syncAuthorizationPassword" type="password" value="" placeholder="Enter your login password" autocomplete="current-password">
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button type="button" class="btn btn-success" onclick="authorizeSupabaseSyncFromSettings()">Authorize This Device</button>
-          <span id="syncAuthorizationStatus" class="help-text">Required once per browser/device.</span>
-        </div>
-      </div>
-
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border,#e5e7eb)">
         <h3 style="margin:0 0 8px;font-size:15px">Clinic Local Hub</h3>
         <p class="help-text">Run the Local Hub on one clinic computer to share the portal over the same Wi-Fi. Use that computer's clinic-Wi-Fi address, for example <b>http://192.168.1.20:8787</b>. The hub keeps a local cache and local pending queue, then forwards changes to Supabase when internet is available.</p>
