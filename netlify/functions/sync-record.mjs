@@ -111,7 +111,26 @@ function mapVisitFromChart(chart) {
     patient_id: chart.patientId,
     visit_type: visitType,
     visit_date: dateOnly(chart.visitDate) || dateOnly(data.visitDate) || dateOnly(data.checkupDate) || dateOnly(chart.createdAt) || dateOnly(new Date().toISOString()),
-    patient_snapshot: chart.type === 'initialVisit' ? (data.patientSnapshot || data || {}) : {},
+    // Store the complete visit chart in the existing JSONB column so the
+    // receiving browser can reconstruct follow-ups without losing notes.
+    // Keep legacy initial-visit snapshot fields for older consumers.
+    patient_snapshot: {
+      ...(chart.type === 'initialVisit' ? (data.patientSnapshot || data || {}) : {}),
+      __obgyneChart: {
+        id: chart.id,
+        type: chart.type,
+        documentType: chart.documentType || chart.type,
+        title: chart.title || '',
+        data,
+        patientName: chart.patientName || '',
+        visitId: chart.visitId || data.visitId || '',
+        followUpId: chart.followUpId || data.followUpId || '',
+        visitType: chart.visitType || data.visitType || '',
+        visitDate: chart.visitDate || data.visitDate || '',
+        createdAt: chart.createdAt || '',
+        updatedAt: chart.updatedAt || ''
+      }
+    },
     follow_up_id: nullable(chart.followUpId || data.followUpId),
     status: 'Active',
     created_by: null,
@@ -258,12 +277,23 @@ export async function handler(event) {
         return json(409, { ok: false, error: 'Patient must sync before the clinical document.' });
       }
 
+      const isVisitChart = chart.type === 'initialVisit' || chart.type === 'followup';
       const visit = mapVisitFromChart(chart);
       if (visit) {
-        await upsertOne(supabase, 'visits', visit);
+        if (isVisitChart) {
+          // Only a visit chart can replace the visit's full clinical snapshot.
+          await upsertOne(supabase, 'visits', visit);
+        } else {
+          // Lab/RX/other documents may reference the same visit, but must
+          // never overwrite its consultation notes with an empty snapshot.
+          const { data: existingVisit, error: visitCheckError } = await supabase
+            .from('visits').select('id').eq('id', visit.id).maybeSingle();
+          if (visitCheckError) throw new Error('visits: ' + visitCheckError.message);
+          if (!existingVisit) await upsertOne(supabase, 'visits', visit);
+        }
       }
 
-      if (chart.type === 'initialVisit' || chart.type === 'followup') {
+      if (isVisitChart) {
         return await successResponse(supabase, payload, { visitOnly:true });
       }
 

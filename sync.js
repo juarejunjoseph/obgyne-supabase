@@ -294,7 +294,18 @@ async function forceLocalHubSupabaseSync() {
   return result;
 }
 
+let ACTIVE_RECORD_UPLOAD = null;
 async function syncPendingRecords(showAlert = false) {
+  if (ACTIVE_RECORD_UPLOAD) return await ACTIVE_RECORD_UPLOAD;
+  ACTIVE_RECORD_UPLOAD = performSyncPendingRecords(showAlert);
+  try {
+    return await ACTIVE_RECORD_UPLOAD;
+  } finally {
+    ACTIVE_RECORD_UPLOAD = null;
+  }
+}
+
+async function performSyncPendingRecords(showAlert = false) {
   if (!navigator.onLine) {
     if (showAlert) alert('Device is offline. Records remain safely queued on this device.');
     return { sent: 0, remaining: getSyncQueue().length };
@@ -343,7 +354,14 @@ async function syncPendingRecords(showAlert = false) {
         throw new Error(result.message || 'Saved to Local Hub but Supabase confirmation is still pending.');
       }
 
-      markPayloadAsSynced(item.payload, syncedAt);
+      // An edited record may have been re-queued while the old version was
+      // in flight. Do not mark that newer local edit as confirmed.
+      const newerQueuedVersion = getSyncQueue().some(live =>
+        live.queueId !== item.queueId &&
+        live.payload?.type === item.payload?.type &&
+        live.payload?.data?.id === item.payload?.data?.id
+      );
+      if (!newerQueuedVersion) markPayloadAsSynced(item.payload, syncedAt);
       if (result && result.revision) {
         localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
       }
@@ -367,22 +385,42 @@ async function syncPendingRecords(showAlert = false) {
     }
   }
 
-  saveSyncQueue(remaining);
+  // The queue may have received additional records while this upload was
+  // awaiting network requests. Preserve those newer entries and any updated
+  // replacement for an in-flight record. Never overwrite the live queue with
+  // a stale snapshot.
+  const processedById = new Map(queue.map(item => [item.queueId, item]));
+  const liveQueue = getSyncQueue();
+  const failedIds = new Set(remaining.map(item => item.queueId));
+  const preserved = liveQueue.filter(item => {
+    const processed = processedById.get(item.queueId);
+    if (!processed) return true;
+    if (failedIds.has(item.queueId)) return true;
+    return JSON.stringify(processed.payload) !== JSON.stringify(item.payload);
+  });
+  // If an upload failed but a concurrent edit replaced the queued record,
+  // keep the new version rather than resurrecting an older snapshot.
+  const preservedIds = new Set(preserved.map(item => item.queueId));
+  const preservedRecords = new Set(preserved.map(item => (item.payload?.type || '') + ':' + (item.payload?.data?.id || '')));
+  const missingFailures = remaining.filter(item => !preservedIds.has(item.queueId) &&
+    !preservedRecords.has((item.payload?.type || '') + ':' + (item.payload?.data?.id || '')));
+  saveSyncQueue([...missingFailures, ...preserved]);
+  const pendingCount = getSyncQueue().length;
   localStorage.setItem(SYNC_KEYS.lastSync, syncedAt);
   updateQueueIndicators();
 
   if (typeof render === 'function') render();
 
   if (standaloneUpload) {
-    if (remaining.length) failSyncProgress();
+    if (pendingCount) failSyncProgress();
     else completeSyncProgress();
   }
 
   if (showAlert) {
-    alert(`Upload finished. Sent: ${sent}. Remaining: ${remaining.length}.`);
+    alert(`Upload finished. Sent: ${sent}. Remaining: ${pendingCount}.`);
   }
 
-  return { sent, remaining: remaining.length };
+  return { sent, remaining: pendingCount };
 }
 
 async function authorizeSupabaseSyncSession(showAlert = true, tokenOverride = '') {
@@ -620,7 +658,11 @@ function mergeByNewest(localRows, cloudRows) {
     }
     const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
     const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
-    if (local.syncStatus === 'pending' || localTime > cloudTime) records.set(local.id, local);
+    // Confirmed Supabase records are authoritative. A browser clock can be
+    // ahead of the server and must not hide a newer doctor's consultation.
+    // Preserve local edits only while their upload is genuinely queued.
+    const queued = getSyncQueue().some(item => item && item.payload && item.payload.type === 'chart' && item.payload.data && item.payload.data.id === local.id);
+    if (queued) records.set(local.id, local);
   });
   return Array.from(records.values()).sort((a,b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
 }
@@ -637,7 +679,11 @@ function mergePatientRecords(localRows, cloudRows) {
     if (!cloud) return result.push(local);
     const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
     const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
-    const localWins = local.syncStatus === 'pending' || localTime > cloudTime;
+    // The cloud is authoritative unless this browser has an actual pending
+    // patient upload. Clock skew and stale syncStatus must not mask changes.
+    const localWins = getSyncQueue().some(item =>
+      item?.payload?.type === 'patient' && item.payload?.data?.id === id
+    );
     const winner = localWins ? local : cloud;
     const fallback = localWins ? cloud : local;
     result.push(Object.assign({}, fallback, winner, {
@@ -701,7 +747,10 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
 
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 96 : 92, 'Applying Supabase records', `Patients: ${cloudPatients.length} · Charts: ${cloudCharts.length} · Appointments: ${cloudAppointments.length}`);
     if (!quiet) {
-      if (typeof render === 'function') render();
+      // A manual refresh should visibly update the chart history, but must
+      // never discard an in-progress consultation or focused input.
+      if (typeof render === 'function' && isUiSafeForBackgroundRender()) render();
+      else scheduleDeferredCloudRender();
     } else {
       // Operational Local Hub rule:
       // background cloud synchronization may update localStorage, but it must
@@ -709,7 +758,7 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
       // Record Patient, transactions, forms, typing, and print workflows.
       // Fresh synchronized data appears naturally on the next staff-initiated
       // navigation/render without stealing focus from current work.
-      window.__obgDeferredUiRender = false;
+      scheduleDeferredCloudRender();
     }
     if (typeof buildStaffRecordNotifications === 'function' && typeof showPersistentStaffRecordAttention === 'function') {
       showPersistentStaffRecordAttention(buildStaffRecordNotifications());
@@ -765,7 +814,7 @@ async function hardRefreshFromSupabase(showAlert = true) {
     localStorage.removeItem(SYNC_KEYS.lastCloudCheck);
 
     setSyncProgress(55, 'Downloading latest Supabase data', 'Fetching all current patients, chart history, prescriptions, appointments, and shared records…');
-    const pulled = await downloadOnlineRecords(false, true, true, false);
+    const pulled = await downloadOnlineRecords(false, false, false, false);
 
     if (LOCAL_HUB_EVENT_SOURCE) {
       try { LOCAL_HUB_EVENT_SOURCE.close(); } catch (error) {}
@@ -820,7 +869,7 @@ async function fullTwoWaySync(showAlert = true) {
     }
 
     setSyncProgress(72, 'Downloading complete Supabase database', 'Loading all current patients, chart history, appointments, users, and shared clinic records…');
-    const pulled = await downloadOnlineRecords(false, true, true, showAlert);
+    const pulled = await downloadOnlineRecords(false, false, false, showAlert);
 
     localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
     completeSyncProgress();
@@ -907,7 +956,7 @@ function scheduleDeferredCloudRender() {
     // patient profiles, reports, inventory work, and print workflows update
     // on the user's next normal navigation so background sync never steals
     // focus or destroys in-progress work.
-    const passiveViews = new Set(['dashboard', 'patients']);
+    const passiveViews = new Set(['dashboard', 'patients', 'patientDetail', 'history']);
     if (typeof state !== 'undefined' && !passiveViews.has(state.view)) return;
 
     if (typeof render === 'function') render();
@@ -955,7 +1004,9 @@ function startLocalHubEventStream() {
 
 function canRunQuietCloudPull() {
   if (!navigator.onLine || !isOnlineSyncEnabled() || window.__fullSyncInProgress || CLOUD_CHECK_IN_PROGRESS) return false;
-  return isUiSafeForBackgroundRender();
+  // Reading the cloud must not depend on whether Staff is typing or has a
+  // patient profile open. Only rendering is deferred until the UI is safe.
+  return true;
 }
 
 async function checkForCloudChanges(force = false) {
