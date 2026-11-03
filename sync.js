@@ -709,7 +709,7 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
       // Record Patient, transactions, forms, typing, and print workflows.
       // Fresh synchronized data appears naturally on the next staff-initiated
       // navigation/render without stealing focus from current work.
-      window.__obgDeferredUiRender = false;
+      scheduleDeferredCloudRender();
     }
     if (typeof buildStaffRecordNotifications === 'function' && typeof showPersistentStaffRecordAttention === 'function') {
       showPersistentStaffRecordAttention(buildStaffRecordNotifications());
@@ -955,7 +955,9 @@ function startLocalHubEventStream() {
 
 function canRunQuietCloudPull() {
   if (!navigator.onLine || !isOnlineSyncEnabled() || window.__fullSyncInProgress || CLOUD_CHECK_IN_PROGRESS) return false;
-  return isUiSafeForBackgroundRender();
+  // Reading the cloud must not depend on whether Staff is typing or has a
+  // patient profile open. Only rendering is deferred until the UI is safe.
+  return true;
 }
 
 async function checkForCloudChanges(force = false) {
