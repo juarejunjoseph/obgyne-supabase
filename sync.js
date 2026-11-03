@@ -1044,7 +1044,16 @@ async function checkForCloudChanges(force = false) {
     return result;
   } catch (error) {
     if (error && error.status === 401) {
-      console.info('Automatic Supabase sync is waiting for one-time device authorization.');
+      // Never imply records are synchronized when the server rejected the
+      // browser session. Keep the queue intact and show an actionable warning.
+      const lastWarning = Number(sessionStorage.getItem('obgyne_sync_auth_warning_at') || 0);
+      if (Date.now() - lastWarning > 60000) {
+        sessionStorage.setItem('obgyne_sync_auth_warning_at', String(Date.now()));
+        if (typeof toast === 'function') {
+          toast('Supabase sync paused: this browser needs authorization. Existing records remain saved locally. Ask the clinic administrator to reconnect securely.', 'warning');
+        }
+      }
+      console.warn('Supabase rejected this browser sync session (HTTP 401). No records were downloaded.');
       return null;
     }
     console.warn('Quiet Supabase check skipped:', error.message || error);
