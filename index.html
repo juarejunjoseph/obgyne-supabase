@@ -51,7 +51,23 @@
           }
           return;
         }
-        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.33').then(function(reg){ reg.update(); }).catch(console.warn);
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          // Activate the corrected network policy without reloading a clinical form.
+          if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true);
+        });
+        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.33', { updateViaCache: 'none' }).then(function(reg) {
+          function activateUpdate() {
+            if (reg.waiting) reg.waiting.postMessage({ type: 'ACTIVATE_UPDATE' });
+          }
+          activateUpdate();
+          reg.addEventListener('updatefound', function () {
+            var worker = reg.installing;
+            if (worker) worker.addEventListener('statechange', function () {
+              if (worker.state === 'installed') activateUpdate();
+            });
+          });
+          reg.update();
+        }).catch(console.warn);
       });
     }
   </script>

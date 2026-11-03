@@ -13,10 +13,11 @@ function workerHarness({ ok = true, offline = false } = {}) {
   const handlers = {};
   const writes = [];
   const deletes = [];
+  let skipWaitingCalls = 0;
   const cache = { addAll: async () => {}, put: async (...args) => writes.push(args) };
   const context = vm.createContext({
     URL, Response, Set,
-    self: { location: { origin }, addEventListener: (name, fn) => { handlers[name] = fn; }, skipWaiting() {}, clients: { claim() {} } },
+    self: { location: { origin }, addEventListener: (name, fn) => { handlers[name] = fn; }, skipWaiting() { skipWaitingCalls += 1; return Promise.resolve(); }, clients: { claim() {} } },
     caches: {
       open: async () => cache,
       // Simulate the stale authenticated response already observed in Chrome.
@@ -32,6 +33,12 @@ function workerHarness({ ok = true, offline = false } = {}) {
   vm.runInContext(workerSource, context);
   return {
     writes, deletes,
+    async activateWaitingUpdate() {
+      let done;
+      handlers.message({ data: { type: 'ACTIVATE_UPDATE' }, waitUntil: promise => { done = promise; } });
+      await done;
+      return skipWaitingCalls;
+    },
     fetch(url, method = 'GET') {
       let response;
       handlers.fetch({ request: { url, method, mode: 'cors' }, respondWith: promise => { response = promise; } });
@@ -77,6 +84,11 @@ test('upgrade removes the affected old clinic cache and preserves other applicat
   const worker = workerHarness();
   await worker.activate();
   assert.deepEqual(worker.deletes, ['obgyne-portal-simple-cache-v27-0-0-alpha-31']);
+});
+
+test('an installed worker accepts activation from the normal application update flow', async () => {
+  const worker = workerHarness();
+  assert.equal(await worker.activateWaitingUpdate(), 1);
 });
 
 test('manual download merges patients even when unrelated uploads remain queued', async () => {

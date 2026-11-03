@@ -23,17 +23,24 @@ const APP_FILES = [
 const APP_PATHS = new Set(APP_FILES.map(path => new URL(path, self.location.origin).pathname));
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)));
-  self.skipWaiting();
+  event.waitUntil(Promise.all([
+    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)),
+    self.skipWaiting()
+  ]));
+});
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'ACTIVATE_UPDATE') {
+    event.waitUntil(self.skipWaiting());
+  }
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => Promise.all(keys.map(key =>
       key.startsWith('obgyne-portal-') && key !== CACHE_NAME ? caches.delete(key) : null
-    )))
+    ))).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', event => {
