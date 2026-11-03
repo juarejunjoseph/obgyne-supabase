@@ -294,7 +294,18 @@ async function forceLocalHubSupabaseSync() {
   return result;
 }
 
+let ACTIVE_RECORD_UPLOAD = null;
 async function syncPendingRecords(showAlert = false) {
+  if (ACTIVE_RECORD_UPLOAD) return await ACTIVE_RECORD_UPLOAD;
+  ACTIVE_RECORD_UPLOAD = performSyncPendingRecords(showAlert);
+  try {
+    return await ACTIVE_RECORD_UPLOAD;
+  } finally {
+    ACTIVE_RECORD_UPLOAD = null;
+  }
+}
+
+async function performSyncPendingRecords(showAlert = false) {
   if (!navigator.onLine) {
     if (showAlert) alert('Device is offline. Records remain safely queued on this device.');
     return { sent: 0, remaining: getSyncQueue().length };
@@ -367,22 +378,42 @@ async function syncPendingRecords(showAlert = false) {
     }
   }
 
-  saveSyncQueue(remaining);
+  // The queue may have received additional records while this upload was
+  // awaiting network requests. Preserve those newer entries and any updated
+  // replacement for an in-flight record. Never overwrite the live queue with
+  // a stale snapshot.
+  const processedById = new Map(queue.map(item => [item.queueId, item]));
+  const liveQueue = getSyncQueue();
+  const failedIds = new Set(remaining.map(item => item.queueId));
+  const preserved = liveQueue.filter(item => {
+    const processed = processedById.get(item.queueId);
+    if (!processed) return true;
+    if (failedIds.has(item.queueId)) return true;
+    return JSON.stringify(processed.payload) !== JSON.stringify(item.payload);
+  });
+  // If an upload failed but a concurrent edit replaced the queued record,
+  // keep the new version rather than resurrecting an older snapshot.
+  const preservedIds = new Set(preserved.map(item => item.queueId));
+  const preservedRecords = new Set(preserved.map(item => (item.payload?.type || '') + ':' + (item.payload?.data?.id || '')));
+  const missingFailures = remaining.filter(item => !preservedIds.has(item.queueId) &&
+    !preservedRecords.has((item.payload?.type || '') + ':' + (item.payload?.data?.id || '')));
+  saveSyncQueue([...missingFailures, ...preserved]);
+  const pendingCount = getSyncQueue().length;
   localStorage.setItem(SYNC_KEYS.lastSync, syncedAt);
   updateQueueIndicators();
 
   if (typeof render === 'function') render();
 
   if (standaloneUpload) {
-    if (remaining.length) failSyncProgress();
+    if (pendingCount) failSyncProgress();
     else completeSyncProgress();
   }
 
   if (showAlert) {
-    alert(`Upload finished. Sent: ${sent}. Remaining: ${remaining.length}.`);
+    alert(`Upload finished. Sent: ${sent}. Remaining: ${pendingCount}.`);
   }
 
-  return { sent, remaining: remaining.length };
+  return { sent, remaining: pendingCount };
 }
 
 async function authorizeSupabaseSyncSession(showAlert = true, tokenOverride = '') {
