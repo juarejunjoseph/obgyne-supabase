@@ -8,11 +8,11 @@ const app = await readFile(new URL('app.js', root), 'utf8');
 const inventory = await readFile(new URL('inventory.js', root), 'utf8');
 const deleted = { id:'deleted', syncStatus:'synced', syncedAt:'2026-11-03T10:00:00Z' };
 const snapshot = { ok:true, completeClinicalSnapshot:true, patients:[] };
-function reconcile(result, patients, queue=[]) {
-  const context = vm.createContext({ result, patients, queue });
+function reconcile(result, patients, queue=[], before=patients) {
+  const context = vm.createContext({ result, patients, queue, before });
   const start = sync.indexOf('function confirmedPatientsMissingFromSnapshot(');
   vm.runInContext(sync.slice(start, sync.indexOf('async function performDownloadOnlineRecords', start)), context);
-  return Array.from(vm.runInContext('confirmedPatientsMissingFromSnapshot(result,patients,queue)', context));
+  return Array.from(vm.runInContext('confirmedPatientsMissingFromSnapshot(result,patients,queue,before)', context));
 }
 test('fresh complete snapshots remove confirmed records deleted directly in Supabase', () => {
   assert.deepEqual(reconcile(snapshot,[deleted]),['deleted']);
@@ -52,4 +52,11 @@ test('requested medicines are seeded once with only the supplied directions and 
   assert.equal(added[1].sig,'Apply to affected area 2x a day for 1 week');
   assert.ok(added.every(row=>row.qty===''));
   assert.ok(added.filter(row=>row.brandName!=='Candibec').every(row=>row.sig===''&&row.route===''));
+});
+
+test('a write confirmed while a snapshot is in flight cannot be mistaken for a cloud deletion', () => {
+  assert.deepEqual(reconcile(snapshot,[deleted],[],[]),[]);
+  assert.deepEqual(reconcile(snapshot,[deleted],[],[{...deleted,syncStatus:'pending'}]),[]);
+  assert.deepEqual(reconcile(snapshot,[deleted],[],[{...deleted,syncedAt:'2026-11-03T09:00:00Z'}]),[]);
+  assert.deepEqual(reconcile(snapshot,[{...deleted,updatedAt:'new'}],[],[deleted]),[]);
 });

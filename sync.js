@@ -763,11 +763,12 @@ async function testCloudConnection(showAlert = true) {
   return testDatabaseConnection(showAlert);
 }
 
-function confirmedPatientsMissingFromSnapshot(result, localPatients, queue) {
+function confirmedPatientsMissingFromSnapshot(result, localPatients, queue, patientsBeforeDownload = localPatients) {
   // Absence is meaningful only in a complete, successful, fresh cloud read.
   if (!result.ok || result.completeClinicalSnapshot !== true || !Array.isArray(result.patients) ||
       (result.localHub && result.freshFromSupabase !== true)) return [];
   const cloudIds = new Set(result.patients.map(patient => patient.id).filter(Boolean));
+  const before = new Map(patientsBeforeDownload.map(patient => [patient.id, patient]));
   const pendingIds = new Set();
   queue.forEach(item => {
     const payload = item.payload || {}, data = payload.data || {};
@@ -775,7 +776,10 @@ function confirmedPatientsMissingFromSnapshot(result, localPatients, queue) {
     if (payload.type === 'chart' || payload.type === 'appointment') pendingIds.add(data.patientId);
   });
   return localPatients.filter(patient => patient.id && !cloudIds.has(patient.id) &&
-    !pendingIds.has(patient.id) && patient.syncStatus === 'synced' && patient.syncedAt).map(patient => patient.id);
+    !pendingIds.has(patient.id) && patient.syncStatus === 'synced' && patient.syncedAt &&
+    before.get(patient.id)?.syncStatus === 'synced' &&
+    before.get(patient.id)?.syncedAt === patient.syncedAt &&
+    before.get(patient.id)?.updatedAt === patient.updatedAt).map(patient => patient.id);
 }
 
 async function performDownloadOnlineRecords(showAlert = true, replaceLocal = false, quiet = false, allowAuthorize = false) {
@@ -783,6 +787,7 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
   if (!isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled in Settings.');
   try {
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 72 : 15, 'Downloading Supabase data', 'Requesting the latest PostgreSQL snapshot…');
+    const patientsBeforeDownload = getPatients();
     const result = await requestSupabaseSnapshot('clinical', allowAuthorize);
 
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 84 : 62, 'Processing Supabase data', 'Checking patients, charts, appointments, users, and inventory…');
@@ -791,7 +796,7 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
     const cloudAppointments = (result.appointments || []).map(normalizeCloudAppointment).filter(item => item.id);
 
     const deletedPatientIds = new Set((result.deletedPatients || []).map(x => x && x.id).filter(Boolean));
-    confirmedPatientsMissingFromSnapshot(result, getPatients(), getSyncQueue()).forEach(id => deletedPatientIds.add(id));
+    confirmedPatientsMissingFromSnapshot(result, getPatients(), getSyncQueue(), patientsBeforeDownload).forEach(id => deletedPatientIds.add(id));
     // A queued local deletion must not reappear while waiting for its upload.
     getSyncQueue().filter(item => item.payload?.type === 'patient_delete').forEach(item => deletedPatientIds.add(item.payload.data.id));
     const deletedChartIds = new Set((result.deletedCharts || []).map(x => x && x.id).filter(Boolean));

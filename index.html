@@ -11,9 +11,9 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
   <link rel="apple-touch-icon" href="/assets/icon-192.png" />
   <meta name="theme-color" content="#0f766e" />
-  <link rel="stylesheet" href="styles.css?v=27.0.0-alpha.34" />
-  <link rel="stylesheet" href="inventory.css?v=27.0.0-alpha.34" />
-  <link rel="stylesheet" href="dispensing.css?v=27.0.0-alpha.34" />
+  <link rel="stylesheet" href="styles.css?v=27.0.0-alpha.35" />
+  <link rel="stylesheet" href="inventory.css?v=27.0.0-alpha.35" />
+  <link rel="stylesheet" href="dispensing.css?v=27.0.0-alpha.35" />
 </head>
 <body>
   <div id="app"></div>
@@ -26,13 +26,13 @@
       }
     });
   </script>
-  <script src="storage.js?v=27.0.0-alpha.34"></script>
-  <script src="cloud-database.js?v=27.0.0-alpha.34"></script>
-  <script src="users.js?v=27.0.0-alpha.34"></script>
-  <script src="sync.js?v=27.0.0-alpha.34"></script>
-  <script src="inventory.js?v=27.0.0-alpha.34"></script>
-  <script src="dispensing.js?v=27.0.0-alpha.34"></script>
-  <script src="app.js?v=27.0.0-alpha.34"></script>
+  <script src="storage.js?v=27.0.0-alpha.35"></script>
+  <script src="cloud-database.js?v=27.0.0-alpha.35"></script>
+  <script src="users.js?v=27.0.0-alpha.35"></script>
+  <script src="sync.js?v=27.0.0-alpha.35"></script>
+  <script src="inventory.js?v=27.0.0-alpha.35"></script>
+  <script src="dispensing.js?v=27.0.0-alpha.35"></script>
+  <script src="app.js?v=27.0.0-alpha.35"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', function () {
@@ -55,7 +55,7 @@
           // Activate the corrected network policy without reloading a clinical form.
           if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true);
         });
-        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.34', { updateViaCache: 'none' }).then(function(reg) {
+        navigator.serviceWorker.register('/service-worker.js?v=27.0.0-alpha.35', { updateViaCache: 'none' }).then(function(reg) {
           function activateUpdate() {
             if (reg.waiting) reg.waiting.postMessage({ type: 'ACTIVATE_UPDATE' });
           }
