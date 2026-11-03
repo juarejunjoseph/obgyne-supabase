@@ -111,7 +111,26 @@ function mapVisitFromChart(chart) {
     patient_id: chart.patientId,
     visit_type: visitType,
     visit_date: dateOnly(chart.visitDate) || dateOnly(data.visitDate) || dateOnly(data.checkupDate) || dateOnly(chart.createdAt) || dateOnly(new Date().toISOString()),
-    patient_snapshot: chart.type === 'initialVisit' ? (data.patientSnapshot || data || {}) : {},
+    // Store the complete visit chart in the existing JSONB column so the
+    // receiving browser can reconstruct follow-ups without losing notes.
+    // Keep legacy initial-visit snapshot fields for older consumers.
+    patient_snapshot: {
+      ...(chart.type === 'initialVisit' ? (data.patientSnapshot || data || {}) : {}),
+      __obgyneChart: {
+        id: chart.id,
+        type: chart.type,
+        documentType: chart.documentType || chart.type,
+        title: chart.title || '',
+        data,
+        patientName: chart.patientName || '',
+        visitId: chart.visitId || data.visitId || '',
+        followUpId: chart.followUpId || data.followUpId || '',
+        visitType: chart.visitType || data.visitType || '',
+        visitDate: chart.visitDate || data.visitDate || '',
+        createdAt: chart.createdAt || '',
+        updatedAt: chart.updatedAt || ''
+      }
+    },
     follow_up_id: nullable(chart.followUpId || data.followUpId),
     status: 'Active',
     created_by: null,
