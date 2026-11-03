@@ -973,9 +973,22 @@ async function checkForCloudChanges(force = false) {
     const cloudRevision = String(result.revision || '');
     const knownRevision = String(localStorage.getItem(SYNC_KEYS.cloudRevision) || '');
 
-    if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision)) {
-      const staffAuthoritative = (typeof isAdministrator === 'function' ? !isAdministrator() : false) && getSyncQueue().length === 0;
-      return await downloadOnlineRecords(false, staffAuthoritative, true, false);
+    // A revision alone cannot prove this browser has the complete patient list.
+    // Reconcile periodically even when the revision is unchanged (for example,
+    // after an older client uploaded records without updating the revision).
+    const lastPullAt = Date.parse(localStorage.getItem(SYNC_KEYS.lastPull) || '') || 0;
+    const onlinePortal = !isRunningFromLocalHub();
+    const reconciliationDue = onlinePortal && Date.now() - lastPullAt > 60000;
+    const cloudCount = Number(result.patientCount);
+    const countMismatch = onlinePortal && Number.isFinite(cloudCount) && cloudCount > getPatients().length;
+    // Only the online portal uses count-based recovery. Avoid repeated full
+    // downloads caused by offline-only local records or a stale revision.
+    const mismatchRetryDue = onlinePortal && Date.now() - lastPullAt > 30000;
+    if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision) || reconciliationDue || (countMismatch && mismatchRetryDue)) {
+      // Never replace staff-local records with a snapshot. Merge by stable IDs
+      // so pending/offline clinical work survives, including on older devices.
+      // The quiet pull does not re-render active forms or interrupt typing.
+      return await downloadOnlineRecords(false, false, true, false);
     }
     return result;
   } catch (error) {
