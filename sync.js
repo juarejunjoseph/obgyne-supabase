@@ -911,7 +911,7 @@ function scheduleDeferredCloudRender() {
     // patient profiles, reports, inventory work, and print workflows update
     // on the user's next normal navigation so background sync never steals
     // focus or destroys in-progress work.
-    const passiveViews = new Set(['dashboard', 'patients']);
+    const passiveViews = new Set(['dashboard', 'patients', 'patientDetail', 'history']);
     if (typeof state !== 'undefined' && !passiveViews.has(state.view)) return;
 
     if (typeof render === 'function') render();
