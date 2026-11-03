@@ -277,12 +277,23 @@ export async function handler(event) {
         return json(409, { ok: false, error: 'Patient must sync before the clinical document.' });
       }
 
+      const isVisitChart = chart.type === 'initialVisit' || chart.type === 'followup';
       const visit = mapVisitFromChart(chart);
       if (visit) {
-        await upsertOne(supabase, 'visits', visit);
+        if (isVisitChart) {
+          // Only a visit chart can replace the visit's full clinical snapshot.
+          await upsertOne(supabase, 'visits', visit);
+        } else {
+          // Lab/RX/other documents may reference the same visit, but must
+          // never overwrite its consultation notes with an empty snapshot.
+          const { data: existingVisit, error: visitCheckError } = await supabase
+            .from('visits').select('id').eq('id', visit.id).maybeSingle();
+          if (visitCheckError) throw new Error('visits: ' + visitCheckError.message);
+          if (!existingVisit) await upsertOne(supabase, 'visits', visit);
+        }
       }
 
-      if (chart.type === 'initialVisit' || chart.type === 'followup') {
+      if (isVisitChart) {
         return await successResponse(supabase, payload, { visitOnly:true });
       }
 
