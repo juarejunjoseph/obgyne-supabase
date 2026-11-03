@@ -418,7 +418,7 @@ export async function handler(event) {
       return json(401, { ok: false, error: 'Invalid sync authorization token.' });
     }
     return json(200, { ok: true, authorized: true }, {
-      'Set-Cookie': 'obgyne_sync_session=' + expectedSession + '; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict'
+      'Set-Cookie': 'obgyne_sync_session=' + expectedSession + '; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict'
     });
   }
 
