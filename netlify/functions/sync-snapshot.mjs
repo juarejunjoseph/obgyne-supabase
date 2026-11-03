@@ -61,22 +61,24 @@ function snakeToPatient(row) {
 }
 
 function visitToChart(row) {
-  const data = row.patient_snapshot || {};
+  const snapshot = row.patient_snapshot || {};
+  const saved = snapshot.__obgyneChart || null;
+  const data = saved && saved.data ? saved.data : snapshot;
   const isInitial = row.visit_type === 'initial';
   return {
-    id: row.id,
+    id: saved && saved.id ? saved.id : row.id,
     patientId: row.patient_id,
-    patientName: '',
-    type: isInitial ? 'initialVisit' : 'followup',
-    documentType: isInitial ? 'initialVisit' : 'followup',
-    title: isInitial ? 'Initial Visit' : 'Follow-up Check-up',
+    patientName: saved && saved.patientName ? saved.patientName : '',
+    type: saved && saved.type ? saved.type : (isInitial ? 'initialVisit' : 'followup'),
+    documentType: saved && saved.documentType ? saved.documentType : (isInitial ? 'initialVisit' : 'followup'),
+    title: saved && saved.title ? saved.title : (isInitial ? 'Initial Visit' : 'Follow-up Check-up'),
     data,
-    followUpId: row.follow_up_id || '',
-    visitId: row.id,
-    visitType: row.visit_type || '',
-    visitDate: row.visit_date || '',
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    followUpId: (saved && saved.followUpId) || row.follow_up_id || '',
+    visitId: (saved && saved.visitId) || row.id,
+    visitType: (saved && saved.visitType) || row.visit_type || '',
+    visitDate: (saved && saved.visitDate) || row.visit_date || '',
+    createdAt: (saved && saved.createdAt) || row.created_at,
+    updatedAt: (saved && saved.updatedAt) || row.updated_at,
     syncedAt: row.updated_at,
     syncStatus: 'synced'
   };
