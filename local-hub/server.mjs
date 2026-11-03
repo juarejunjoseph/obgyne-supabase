@@ -89,8 +89,8 @@ function parseCookies(header='') {
 }
 
 function authorized(req) {
-  if (!IMPORT_ADMIN_TOKEN) return true;
-  return parseCookies(req.headers.cookie || '').obgyne_local_sync_session === localSessionValue;
+  // Fail closed: a missing .env token must NEVER make the sync API public.
+  return Boolean(IMPORT_ADMIN_TOKEN && parseCookies(req.headers.cookie || '').obgyne_local_sync_session === localSessionValue);
 }
 
 function json(res, status, body, headers={}) {
@@ -312,7 +312,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok:true,
         service:'OB-Gyne Clinic Local Hub',
-        version:'27.0.0-alpha.29',
+        version:'27.0.0-alpha.28',
+        hubFix:'sync-safe-2026-11-03',
         mode:'clinic-lan',
         queue:queue.length,
         cachedPatients:(snapshot.patients || []).length,
@@ -327,11 +328,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/.netlify/functions/sync-snapshot' && req.method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
       if (body.action !== 'authorize') return json(res, 400, { ok:false, error:'Invalid sync action.' });
-      if (IMPORT_ADMIN_TOKEN && String(body.token || '').trim() !== IMPORT_ADMIN_TOKEN) {
+      if (!IMPORT_ADMIN_TOKEN) return json(res, 503, { ok:false, error:'The Local Hub has no admin token configured. Use Windows Local Hub Control to configure it.' });
+      if (String(body.token || '').trim() !== IMPORT_ADMIN_TOKEN) {
         return json(res, 401, { ok:false, error:'The token entered does not match this Local Hub configuration. Open OB-Gyne Local Hub Control and use Reconfigure Sync Token, then try again.' });
       }
       return json(res, 200, { ok:true, authorized:true, localHub:true }, {
-        'Set-Cookie':'obgyne_local_sync_session=' + localSessionValue + '; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict'
+        'Set-Cookie':'obgyne_local_sync_session=' + localSessionValue + '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'
       });
     }
 
@@ -371,6 +373,14 @@ const server = http.createServer(async (req, res) => {
       }
 
       const freshFromSupabase = await refreshSnapshot();
+      // Never report a stale cached database as a successful cloud download.
+      // Keep the on-disk snapshot and all browser queues unchanged on failure.
+      if (!freshFromSupabase) {
+        return json(res, 503, {
+          ok:false, localHub:true, freshFromSupabase:false,
+          error:'Local Hub could not refresh Supabase: ' + (lastCloudError || 'Unknown error') + '. Existing local records were preserved.'
+        });
+      }
 
       return json(res, 200, {
         ...snapshot,
@@ -494,11 +504,12 @@ server.listen(PORT, HOST, async () => {
   if (!queue.length) await refreshSnapshot();
 });
 
+// Poll the shared cloud independently of whether a browser is open.
 setInterval(async () => {
   try {
     const result = await flushQueue();
-    if (result.sent > 0 && result.remaining === 0) {
-      await refreshSnapshot();
-    }
-  } catch (error) {}
-}, 10000);
+    if (!result.remaining) await refreshSnapshot();
+  } catch (error) {
+    lastCloudError = error.message || String(error);
+  }
+}, 15000);
