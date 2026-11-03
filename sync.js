@@ -980,7 +980,10 @@ async function checkForCloudChanges(force = false) {
     const reconciliationDue = Date.now() - lastPullAt > 60000;
     const cloudCount = Number(result.patientCount);
     const countMismatch = Number.isFinite(cloudCount) && cloudCount !== getPatients().length;
-    if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision) || reconciliationDue || countMismatch) {
+    // Rate-limit count-mismatch recovery too: an offline-only local record
+    // must not cause a full snapshot download every polling interval.
+    const mismatchRetryDue = Date.now() - lastPullAt > 30000;
+    if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision) || reconciliationDue || (countMismatch && mismatchRetryDue)) {
       // Never replace staff-local records with a snapshot. Merge by stable IDs
       // so pending/offline clinical work survives, including on older devices.
       // The quiet pull does not re-render active forms or interrupt typing.
