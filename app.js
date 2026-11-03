@@ -3089,7 +3089,10 @@ function directPrintClinicalDocument(patient, type, data) {
     return;
   }
   const logoUrl = new URL('assets/logo.png', window.location.href).href;
-  const reportHtml = printDocument(patient, type, data).replaceAll('assets/logo.png', logoUrl);
+  const signatureUrl = new URL('assets/doctor-signature.png', window.location.href).href;
+  const reportHtml = printDocument(patient, type, data)
+    .replaceAll('assets/logo.png', logoUrl)
+    .replaceAll('assets/doctor-signature.png', signatureUrl);
   printWindow.document.open();
   printWindow.document.write(`<!doctype html>
   <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -3157,6 +3160,8 @@ function printFinalReport() {
   }, { once: true });
 }
 function getPrintFrameCss(){ return `
+.signature{position:relative;max-width:100%;break-inside:avoid;page-break-inside:avoid}.signature.signature-with-esign{margin-top:16px;padding-top:72px}.signature-image{position:absolute!important;left:50%;top:0;width:225px;height:119px;object-fit:contain;transform:translateX(-50%);z-index:2;pointer-events:none}
+
 .radiology-print-section{font-size:12pt;line-height:1.35;}
 .radiology-print-checklist{margin-top:8px;}
 .radiology-print-checklist>div{margin:4px 0;}
@@ -3181,6 +3186,10 @@ function printDocumentDate(type, data) {
   const d = data || {};
   const candidate = d.visitDate || d.checkupDate || d.requestDate || d.prescriptionDate || d.date || d.createdAt || d.updatedAt || '';
   return candidate ? formatDate(candidate) : formatDate(new Date().toISOString());
+}
+
+function hasClinicalSignature(type) {
+  return ['lab', 'radiology', 'ultrasound', 'rx', 'referral', 'pap', 'certificate', 'admitting', 'fertility', 'medschedule', 'bag'].includes(type);
 }
 
 function printDocument(p, type, data) {
@@ -3215,7 +3224,8 @@ function printDocument(p, type, data) {
       </div>
       ${type === 'rx' ? '' : `<div class="print-title">${esc(templateTitle(type))}</div>`}
       ${printBody(type, normalizeFormData(type, data), p)}
-      <div class="signature">
+      <div class="signature${hasClinicalSignature(type) ? ' signature-with-esign' : ''}">
+        ${hasClinicalSignature(type) ? '<img class="signature-image" src="assets/doctor-signature.png" alt="Dr. Ruphil official signature">' : ''}
         <div class="signature-line">${esc(s.doctorName)}</div>
         <div>License No.: ${esc(s.licenseNo)}</div>
         <div>PTR No.: ${esc(cleanPrintCredential(s.ptrNo, s) || "__________")}</div>

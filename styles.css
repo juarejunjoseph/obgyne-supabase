@@ -849,3 +849,7 @@ button.appointment-day:disabled { cursor:default; }
 /* Notifications use the requested light appearance. */
 .notification-panel,.notification-panel .notification-item,.notification-panel .notification-head,.notification-panel .notification-empty{color-scheme:light;background:#fff!important;color:#0f172a!important}
 .notification-panel p,.notification-panel b{color:#0f172a!important}.quick-cloud-refresh:disabled{opacity:.5;cursor:wait}
+
+/* Official clinical document signature; keep image and credentials together. */
+
+.signature{position:relative;max-width:100%;break-inside:avoid;page-break-inside:avoid}.signature.signature-with-esign{margin-top:16px;padding-top:72px}.signature-image{position:absolute!important;left:50%;top:0;width:225px;height:119px;object-fit:contain;transform:translateX(-50%);z-index:2;pointer-events:none}
