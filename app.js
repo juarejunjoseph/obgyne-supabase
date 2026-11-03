@@ -2612,6 +2612,9 @@ function openSystemMenu() {
           <button type="button" class="btn" onclick="closeModal()">×</button>
         </div>
         <div class="modal-body system-menu-list">
+          <button type="button" class="system-menu-btn" onclick="closeModal(); downloadLatestDataForStaff()">
+            <span class="system-menu-icon">↻</span><span><b>Re-download Supabase Records</b><small>Admin and Staff: safely download and merge the latest patients, charts, and appointments. Does not erase local records.</small></span>
+          </button>
           ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
             <span class="system-menu-icon">☁</span><span><b>Sync Supabase Now</b><small>Administrative recovery sync. Normal Doctor and Staff syncing is automatic.</small></span>
           </button>
@@ -2712,9 +2715,18 @@ async function downloadLatestDataForStaff() {
   }
 
   try {
-    await hardRefreshFromSupabase(true);
+    if (!navigator.onLine) throw new Error('Device is offline.');
+    if (typeof isOnlineSyncEnabled === 'function' && !isOnlineSyncEnabled()) throw new Error('Cloud Database is disabled.');
+    // Upload queued changes first; never overwrite or discard pending work.
+    if (typeof getSyncQueue === 'function' && getSyncQueue().length) {
+      const upload = await syncPendingRecords(false);
+      if (upload.remaining) throw new Error(upload.remaining + ' pending local record(s). Upload them before re-downloading.');
+    }
+    // Non-destructive recovery: merge by stable ID rather than replacing
+    // the local database. A failed cloud request leaves local data untouched.
+    const pulled = await downloadOnlineRecords(false, false, false, false);
     state.notificationPanelOpen = false;
-    render();
+    alert('Latest Supabase records merged successfully.\\n\\nPatients: ' + pulled.patients + '\\nCharts: ' + pulled.charts + '\\nAppointments: ' + pulled.appointments);
   } catch (error) {
     const message = String(error && error.message ? error.message : error);
     console.error('Latest Supabase download failed:', error);
