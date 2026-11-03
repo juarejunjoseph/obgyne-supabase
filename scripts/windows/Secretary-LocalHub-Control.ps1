@@ -83,7 +83,7 @@ function Show-Header {
     Write-Host 'LOCAL HUB STATUS : STOPPED' -ForegroundColor Red
   }
   Write-Host ''
-  Write-Host 'This PC        : http://localhost:8787'
+  Write-Host 'This PC        : http://127.0.0.1:8787'
   if ($lanIp) { Write-Host ('Clinic Wi-Fi  : http://' + $lanIp + ':8787') }
   Write-Host ''
   Write-Host '--------------------------------------------------------'
@@ -127,7 +127,7 @@ while ($true) {
         Write-Host 'Local Hub is not running. Start it first.' -ForegroundColor Yellow
         Start-Sleep -Seconds 2
       } else {
-        Start-Process 'http://localhost:8787'
+        Start-Process 'http://127.0.0.1:8787'
       }
     }
     '6' {
@@ -143,8 +143,25 @@ while ($true) {
     '7' {
       Write-Host 'Updating from GitHub...' -ForegroundColor Cyan
       Set-Location $RepoRoot
-      git pull origin main | Out-Host
-      npm install | Out-Host
+      $branch = (& git branch --show-current).Trim()
+      if (-not $branch) {
+        Write-Host 'Update aborted: repository is in a detached HEAD state. No changes were made.' -ForegroundColor Red
+        Read-Host 'Press Enter to return to the Local Hub Control'
+        continue
+      }
+      Write-Host ('Updating current GitHub branch: ' + $branch) -ForegroundColor Cyan
+      & git pull --ff-only origin $branch | Out-Host
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Update failed. Your existing data and project files were preserved.' -ForegroundColor Red
+        Read-Host 'Press Enter to return'
+        continue
+      }
+      & npm install | Out-Host
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Dependency install failed. Check logs before restarting.' -ForegroundColor Red
+        Read-Host 'Press Enter to return'
+        continue
+      }
       Ensure-StaffShortcut
       Write-Host 'Staff shortcut updated: OB-Gyne Clinic Portal' -ForegroundColor Green
       Write-Host 'Update finished. Restarting Local Hub...' -ForegroundColor Cyan
@@ -211,8 +228,32 @@ while ($true) {
           }
         } catch {
           Write-Host ''
-          Write-Host 'Token was NOT accepted by Netlify.' -ForegroundColor Red
-          Write-Host 'Copy the current IMPORT_ADMIN_TOKEN exactly from your Netlify environment configuration and try again.'
+          $statusCode = $null
+          $responseText = ''
+          if ($_.Exception.Response) {
+            try { $statusCode = [int]$_.Exception.Response.StatusCode } catch {}
+            try {
+              $reader = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())
+              $responseText = $reader.ReadToEnd()
+              $reader.Close()
+            } catch {}
+          }
+          if ($statusCode -eq 401) {
+            Write-Host 'Netlify rejected the token (HTTP 401).' -ForegroundColor Red
+            Write-Host 'Verify IMPORT_ADMIN_TOKEN in the Netlify environment for the production site.'
+          } elseif ($statusCode) {
+            Write-Host ('Netlify returned HTTP ' + $statusCode + '. This does NOT necessarily mean the token is wrong.') -ForegroundColor Red
+          } else {
+            Write-Host 'Could not complete the Netlify request. The token has NOT been verified.' -ForegroundColor Red
+            Write-Host ('Network or TLS error: ' + $_.Exception.Message)
+          }
+          if ($responseText) {
+            try {
+              $serverError = ($responseText | ConvertFrom-Json).error
+              if ($serverError) { Write-Host ('Server error: ' + $serverError) }
+            } catch {}
+          }
+          Write-Host 'The previous local token configuration was not changed.'
         }
         Write-Host ''
         Read-Host 'Press Enter to return to the Local Hub Control'
