@@ -977,12 +977,13 @@ async function checkForCloudChanges(force = false) {
     // Reconcile periodically even when the revision is unchanged (for example,
     // after an older client uploaded records without updating the revision).
     const lastPullAt = Date.parse(localStorage.getItem(SYNC_KEYS.lastPull) || '') || 0;
-    const reconciliationDue = Date.now() - lastPullAt > 60000;
+    const onlinePortal = !isRunningFromLocalHub();
+    const reconciliationDue = onlinePortal && Date.now() - lastPullAt > 60000;
     const cloudCount = Number(result.patientCount);
-    const countMismatch = Number.isFinite(cloudCount) && cloudCount !== getPatients().length;
-    // Rate-limit count-mismatch recovery too: an offline-only local record
-    // must not cause a full snapshot download every polling interval.
-    const mismatchRetryDue = Date.now() - lastPullAt > 30000;
+    const countMismatch = onlinePortal && Number.isFinite(cloudCount) && cloudCount > getPatients().length;
+    // Only the online portal uses count-based recovery. Avoid repeated full
+    // downloads caused by offline-only local records or a stale revision.
+    const mismatchRetryDue = onlinePortal && Date.now() - lastPullAt > 30000;
     if (!knownRevision || (cloudRevision && cloudRevision !== knownRevision) || reconciliationDue || (countMismatch && mismatchRetryDue)) {
       // Never replace staff-local records with a snapshot. Merge by stable IDs
       // so pending/offline clinical work survives, including on older devices.
