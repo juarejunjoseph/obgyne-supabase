@@ -620,7 +620,11 @@ function mergeByNewest(localRows, cloudRows) {
     }
     const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
     const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
-    if (local.syncStatus === 'pending' || localTime > cloudTime) records.set(local.id, local);
+    // Confirmed Supabase records are authoritative. A browser clock can be
+    // ahead of the server and must not hide a newer doctor's consultation.
+    // Preserve local edits only while their upload is genuinely queued.
+    const queued = getSyncQueue().some(item => item && item.payload && item.payload.type === 'chart' && item.payload.data && item.payload.data.id === local.id);
+    if (queued) records.set(local.id, local);
   });
   return Array.from(records.values()).sort((a,b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
 }
