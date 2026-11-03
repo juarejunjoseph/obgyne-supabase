@@ -152,7 +152,13 @@ function getAppsScriptUrl() {
 }
 
 function isOnlineSyncEnabled() {
-  return isCloudDatabaseEnabled();
+  // The two supported portals proxy all operational requests through their
+  // authenticated sync endpoints. Browser-only Supabase URL/anon settings
+  // must not silently disable downloading newly-created patient records.
+  const host = String(window.location.hostname || '').toLowerCase();
+  return isRunningFromLocalHub() ||
+    host === 'obgyne-patient-portalv2.netlify.app' ||
+    isCloudDatabaseEnabled();
 }
 
 function isCloudDatabaseEnabled() {
@@ -409,7 +415,11 @@ async function performSyncPendingRecords(showAlert = false) {
   localStorage.setItem(SYNC_KEYS.lastSync, syncedAt);
   updateQueueIndicators();
 
-  if (typeof render === 'function') render();
+  // A background upload may complete while Staff is entering a patient,
+  // editing a clinical record, or using a dialog. Rebuilding the whole SPA
+  // here destroys that in-progress UI. Only update the sync badges.
+  // Manual navigation and safe deferred refresh apply cloud changes later.
+  if (typeof updateQueueIndicators === 'function') updateQueueIndicators();
 
   if (standaloneUpload) {
     if (pendingCount) failSyncProgress();
@@ -1029,7 +1039,9 @@ async function checkForCloudChanges(force = false) {
     // after an older client uploaded records without updating the revision).
     const lastPullAt = Date.parse(localStorage.getItem(SYNC_KEYS.lastPull) || '') || 0;
     const onlinePortal = !isRunningFromLocalHub();
-    const reconciliationDue = onlinePortal && Date.now() - lastPullAt > 60000;
+    // The Local Hub can return a cached revision when its cloud connection
+    // recovers; always reconcile on a bounded interval as a safety net.
+    const reconciliationDue = Date.now() - lastPullAt > (onlinePortal ? 30000 : 15000);
     const cloudCount = Number(result.patientCount);
     const countMismatch = onlinePortal && Number.isFinite(cloudCount) && cloudCount > getPatients().length;
     // Only the online portal uses count-based recovery. Avoid repeated full

@@ -168,6 +168,11 @@ function loginScreen() {
           <label>Password</label>
           <input id="loginPassword" name="password" type="password" autocomplete="current-password" value="" placeholder="Enter password">
         </div>
+        <div class="field" id="loginTokenField" style="display:none">
+          <label>Initial Admin Token (first authorization only)</label>
+          <input id="loginInitialToken" type="password" autocomplete="off" placeholder="Enter clinic token once">
+          <p class="help-text">The token is verified by the server and is never stored in this browser.</p>
+        </div>
         <button type="button" class="btn btn-primary btn-full" onclick="login()">Login</button>
         <p id="loginError" class="status-bad"></p>
       </div>
@@ -311,6 +316,39 @@ async function login() {
     if (!user) {
       error.textContent = 'Invalid username, password, or inactive account.';
       return;
+    }
+    // The clinic token is needed only when this browser has no valid server session.
+    // Never save the token or a substitute for it in localStorage.
+    if (navigator.onLine && typeof requestSupabaseSnapshot === 'function') {
+      try {
+        await requestSupabaseSnapshot('ping', false);
+      } catch (authError) {
+        if (authError && authError.status === 401) {
+          const field = document.getElementById('loginTokenField');
+          const token = String((document.getElementById('loginInitialToken') || {}).value || '').trim();
+          if (!token) {
+            if (field) field.style.display = '';
+            error.textContent = 'First-time authorization required. Enter the Initial Admin Token once to enable Supabase sync.';
+            return;
+          }
+          try {
+            const authorized = await authorizeSupabaseSyncSession(false, token);
+            if (!authorized) {
+              error.textContent = 'Invalid Initial Admin Token. Please try again.';
+              return;
+            }
+          } catch (tokenError) {
+            error.textContent = 'Could not authorize Supabase sync: ' + (tokenError.message || tokenError);
+            return;
+          } finally {
+            const input = document.getElementById('loginInitialToken');
+            if (input) input.value = '';
+          }
+        } else {
+          error.textContent = 'Cannot verify cloud connection. Please retry when connected.';
+          return;
+        }
+      }
     }
     localStorage.setItem(DB_KEYS.session, 'true');
     state.loggedIn = true;
@@ -1975,25 +2013,6 @@ function settingsScreen() {
       <div class="form-grid">
         <label class="check-item"><input id="set_cloudDatabaseEnabled" type="checkbox" ${s.cloudDatabaseEnabled ? 'checked' : ''}> Enable Cloud Database</label>
         <label class="check-item"><input id="set_realtimeEnabled" type="checkbox" ${s.realtimeEnabled !== false ? 'checked' : ''}> Enable Realtime Updates</label>
-      </div>
-
-      <div style="margin-top:16px;padding:14px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#f8fafc">
-        <h3 style="margin:0 0 6px;font-size:15px">One-Time Device Authorization</h3>
-        <p class="help-text" style="margin:0 0 10px">Authorize this computer once for automatic Supabase sync. Enter the clinic Sync Authorization Token and your current administrator password. Neither value is saved in the portal.</p>
-        <div class="form-grid">
-          <div class="field">
-            <label>Sync Authorization Token</label>
-            <input id="set_syncAuthorizationToken" type="password" value="" placeholder="Enter one-time clinic token" autocomplete="new-password">
-          </div>
-          <div class="field">
-            <label>Current User Password</label>
-            <input id="set_syncAuthorizationPassword" type="password" value="" placeholder="Enter your login password" autocomplete="current-password">
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button type="button" class="btn btn-success" onclick="authorizeSupabaseSyncFromSettings()">Authorize This Device</button>
-          <span id="syncAuthorizationStatus" class="help-text">Required once per browser/device.</span>
-        </div>
       </div>
 
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border,#e5e7eb)">
