@@ -747,7 +747,10 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
 
     if (!quiet) setSyncProgress(window.__fullSyncInProgress ? 96 : 92, 'Applying Supabase records', `Patients: ${cloudPatients.length} · Charts: ${cloudCharts.length} · Appointments: ${cloudAppointments.length}`);
     if (!quiet) {
-      if (typeof render === 'function') render();
+      // A manual refresh should visibly update the chart history, but must
+      // never discard an in-progress consultation or focused input.
+      if (typeof render === 'function' && isUiSafeForBackgroundRender()) render();
+      else scheduleDeferredCloudRender();
     } else {
       // Operational Local Hub rule:
       // background cloud synchronization may update localStorage, but it must
