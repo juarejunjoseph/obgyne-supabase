@@ -319,8 +319,8 @@ async function login() {
     setTimeout(showDailyNotificationSummary, 350);
     setTimeout(async () => {
       try {
-        if (typeof isAdministrator === 'function' && !isAdministrator() && typeof downloadOnlineRecords === 'function' && navigator.onLine) {
-          // Never replace the Staff browser database on login: merge cloud
+        if (typeof downloadOnlineRecords === 'function' && navigator.onLine) {
+          // Never replace either browser database on login: merge cloud
           // records so a transient upload/auth failure cannot erase work.
           if (getSyncQueue().length && typeof syncPendingRecords === 'function') {
             await syncPendingRecords(false);
@@ -330,7 +330,7 @@ async function login() {
           completeSyncProgress();
         }
       } catch (syncError) {
-        console.warn('Initial Staff Supabase refresh skipped:', syncError.message || syncError);
+        console.warn('Initial Supabase refresh skipped:', syncError.message || syncError);
       } finally {
         if (typeof startCloudChangeWatcher === 'function') startCloudChangeWatcher();
         else if (typeof checkForCloudChanges === 'function') checkForCloudChanges(true).catch(() => {});
