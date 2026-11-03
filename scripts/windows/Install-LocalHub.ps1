@@ -1,5 +1,7 @@
 #requires -RunAsAdministrator
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 can negotiate older TLS defaults; enforce TLS 1.2.
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $RepoRoot
 $Netlify = 'https://obgyne-patient-portalv2.netlify.app'
@@ -47,19 +49,34 @@ function Test-ClinicToken([string]$candidate) {
 }
 
 Write-Host '[2/7] Verifying one-time Local Hub cloud authorization...'
+Write-Host 'A Netlify timeout is a NETWORK error, not evidence of an incorrect token.' -ForegroundColor Cyan
 $verified = $false
+$deferredValidation = $false
 for ($attempt = 1; $attempt -le 3; $attempt++) {
   if (-not $token) { $token = Read-SecretToken }
   $result = Test-ClinicToken $token
   if ($result.ok) { $verified = $true; break }
   Write-Host ('Authorization check: ' + $result.message) -ForegroundColor Yellow
   if ($result.code -ne 401) {
-    throw 'The setup did not change your saved token. Resolve the Netlify/network error and retry.'
+    Write-Host 'Netlify cannot confirm authorization at this time. Do NOT reset npm or delete the clinic database.' -ForegroundColor Yellow
+    Write-Host 'You may install the local portal now, but cloud upload/download is NOT VERIFIED.' -ForegroundColor Yellow
+    Write-Host 'Check Wi-Fi, firewall/proxy/VPN, Windows date/time, and access to Netlify.' -ForegroundColor Yellow
+    $proceed = Read-Host 'Type LOCAL to finish installation with cloud authorization PENDING, or press Enter to stop'
+    if ($proceed -cne 'LOCAL') {
+      throw 'Installation stopped safely; the old token and local data were preserved.'
+    }
+    $deferredValidation = $true
+    break
   }
   $token = ''
 }
-if (-not $verified) { throw 'Could not authorize after 3 attempts. The previous configuration was preserved.' }
-Write-Host 'Cloud authorization confirmed.' -ForegroundColor Green
+if (-not $verified -and -not $deferredValidation) { throw 'Netlify rejected the token after 3 attempts. Previous configuration was preserved.' }
+if ($verified) {
+  Write-Host 'Cloud authorization confirmed.' -ForegroundColor Green
+} else {
+  Write-Host 'Local-only setup mode: token saved on this PC but NOT confirmed by Netlify.' -ForegroundColor Yellow
+  Write-Host 'Do not assume new patient or inventory records are shared until sync confirms.' -ForegroundColor Yellow
+}
 
 Write-Host '[3/7] Saving protected Local Hub configuration...'
 $updated = @($existingLines | Where-Object {
@@ -126,6 +143,9 @@ try {
   $health = Invoke-RestMethod 'http://127.0.0.1:8787/health' -TimeoutSec 8
   if ($health.service -ne 'OB-Gyne Clinic Local Hub') { throw 'Wrong process responded on port 8787.' }
   Write-Host ('Local Hub running: version ' + $health.version) -ForegroundColor Green
+  if ($deferredValidation) {
+    Write-Host 'CLOUD AUTHORIZATION: NOT VERIFIED. Open Admin Control > Reconfigure Sync Token after Netlify is reachable.' -ForegroundColor Yellow
+  }
   Write-Host ('Cloud queue: ' + $health.queue + ', cached patients: ' + $health.cachedPatients)
   if ($health.lastCloudError) { Write-Host ('Cloud warning: ' + $health.lastCloudError) -ForegroundColor Yellow }
 } catch {
