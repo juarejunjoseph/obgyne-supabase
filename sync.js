@@ -679,7 +679,11 @@ function mergePatientRecords(localRows, cloudRows) {
     if (!cloud) return result.push(local);
     const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
     const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || cloud.syncedAt || 0).getTime();
-    const localWins = local.syncStatus === 'pending' || localTime > cloudTime;
+    // The cloud is authoritative unless this browser has an actual pending
+    // patient upload. Clock skew and stale syncStatus must not mask changes.
+    const localWins = getSyncQueue().some(item =>
+      item?.payload?.type === 'patient' && item.payload?.data?.id === id
+    );
     const winner = localWins ? local : cloud;
     const fallback = localWins ? cloud : local;
     result.push(Object.assign({}, fallback, winner, {
@@ -807,7 +811,7 @@ async function hardRefreshFromSupabase(showAlert = true) {
     localStorage.removeItem(SYNC_KEYS.lastCloudCheck);
 
     setSyncProgress(55, 'Downloading latest Supabase data', 'Fetching all current patients, chart history, prescriptions, appointments, and shared records…');
-    const pulled = await downloadOnlineRecords(false, true, true, false);
+    const pulled = await downloadOnlineRecords(false, false, false, false);
 
     if (LOCAL_HUB_EVENT_SOURCE) {
       try { LOCAL_HUB_EVENT_SOURCE.close(); } catch (error) {}
@@ -862,7 +866,7 @@ async function fullTwoWaySync(showAlert = true) {
     }
 
     setSyncProgress(72, 'Downloading complete Supabase database', 'Loading all current patients, chart history, appointments, users, and shared clinic records…');
-    const pulled = await downloadOnlineRecords(false, false, true, showAlert);
+    const pulled = await downloadOnlineRecords(false, false, false, showAlert);
 
     localStorage.setItem(SYNC_KEYS.lastSync, new Date().toISOString());
     completeSyncProgress();
