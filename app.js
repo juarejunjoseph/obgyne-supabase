@@ -3189,7 +3189,8 @@ function printDocumentDate(type, data) {
 }
 
 function hasClinicalSignature(type) {
-  return ['lab', 'radiology', 'ultrasound', 'rx', 'referral', 'pap', 'certificate', 'admitting', 'fertility', 'medschedule', 'bag'].includes(type);
+  // Medical Certificates require the doctor's handwritten signature.
+  return ['lab', 'radiology', 'ultrasound', 'rx', 'referral', 'pap', 'admitting', 'fertility', 'medschedule', 'bag'].includes(type);
 }
 
 function printDocument(p, type, data) {
