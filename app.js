@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.28';
+const APP_VERSION = '27.0.0-alpha.29';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -241,6 +241,7 @@ function layout() {
 
         <div class="nav-section-title">Main Menu</div>
         <button type="button" class="nav-btn ${state.view === 'patients' ? 'active' : ''}" onclick="goView('patients')">Patient List</button>
+        <button type="button" class="nav-btn ${state.view === 'todayPatients' ? 'active' : ''}" onclick="goView('todayPatients')">Today's Patients (Beta)</button>
         <button type="button" class="nav-btn ${state.view === 'inventory' ? 'active' : ''}" onclick="goView('inventory')">Medicine Inventory</button>
         <button type="button" class="nav-btn ${state.view === 'physicalCount' ? 'active' : ''}" onclick="goView('physicalCount')">Physical Count</button>
         <button type="button" class="nav-btn ${state.view === 'dispensing' ? 'active' : ''}" onclick="goView('dispensing')">Medicine Dispensing</button>
@@ -273,8 +274,17 @@ function layout() {
   `;
 }
 
+function todayPatientsBetaScreen(){ 
+ const d=new Date().toISOString().slice(0,10), ps=getPatients(), rows=new Map();
+ getAppointments().filter(a=>a.appointmentDate===d&&a.status!=="Cancelled").forEach(a=>{const p=ps.find(x=>x.id===a.patientId);if(p)rows.set(p.id,{p,status:"Scheduled Today"})});
+ ps.forEach(p=>{const rd=String(p.recordDate||p.createdAt||"").slice(0,10);if(rd===d&&!rows.has(p.id))rows.set(p.id,{p,status:"New Patient"})});
+ const list=[...rows.values()];
+ return '<div class="card"><div class="section-head"><div><h2>Today&#39;s Patients (Beta)</h2><p class="muted">Automatic daily list for scheduled and newly registered visits.</p></div><button type="button" class="btn" onclick="goView(&quot;todayPatients&quot;)">Refresh list</button></div><p class="muted">'+formatDate(d)+' · '+list.length+' patient'+(list.length===1?'':'s')+'</p><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Patient</th><th>Address</th><th>Status</th></tr></thead><tbody>'+(list.map(r=>'<tr onclick="openPatient(&quot;'+attr(r.p.id)+'&quot;)" style="cursor:pointer"><td>'+formatDate(d)+'</td><td><strong>'+esc(r.p.name)+'</strong></td><td>'+esc(r.p.address||'—')+'</td><td><span class="badge">'+esc(r.status)+'</span></td></tr>').join('')||'<tr><td colspan="4">No patients identified for this date.</td></tr>')+'</tbody></table></div><p class="muted">Beta view for testing. Staff completion tracking remains in the local test module.</p></div>';
+}
+
 function screenTitle() {
   if (state.view === 'patients') return 'Patient List';
+  if (state.view === 'todayPatients') return "Today's Patients (Beta)";
   if (state.view === 'patientDetail') return 'Patient Profile';
   if (state.view === 'formEditor') return templateTitle(state.activeTemplate);
   if (state.view === 'visitSummary') return 'Visit Summary';
@@ -289,6 +299,7 @@ function screenTitle() {
 
 function contentView() {
   if (state.view === 'patients') return patientListScreen();
+  if (state.view === 'todayPatients') return todayPatientsBetaScreen();
   if (state.view === 'patientDetail') return patientDetailScreen();
   if (state.view === 'formEditor') return formEditorScreen();
   if (state.view === 'visitSummary') return visitSummaryScreen();
