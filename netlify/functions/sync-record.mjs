@@ -158,6 +158,40 @@ function mapClinicalDocument(chart) {
   };
 }
 
+
+// Only known inventory collections/columns are accepted. Never acknowledge
+// unsupported inventory events as synced: the browser must retain its queue.
+const INVENTORY_SYNC_MAP = {
+  MedicationLibrary: { table: 'medications', id: 'medicineId', fields: [["sourceRxCatalogId","source_rx_catalog_id"],["genericName","generic_name"],["brandName","brand_name"],["strength","strength"],["dosageForm","dosage_form"],["route","route"],["category","category"],["packagingType","packaging_type"],["unit","unit"],["unitsPerPackage","units_per_package"],["manufacturer","manufacturer"],["defaultSupplier","default_supplier"],["barcode","barcode"],["description","description"],["defaultSig","default_sig"],["defaultTimes","default_times"],["defaultFrequency","default_frequency"],["defaultDuration","default_duration"],["storageInstructions","storage_instructions"],["inventoryTrackingEnabled","inventory_tracking_enabled"],["lowStockThreshold","low_stock_threshold"],["reorderQuantity","reorder_quantity"],["maximumStock","maximum_stock"],["expiryWarningDays","expiry_warning_days"],["status","status"],["createdBy","created_by"],["updatedBy","updated_by"],["createdAt","created_at"],["updatedAt","updated_at"]] },
+  MedicineBatches: { table: 'medicine_batches', id: 'batchId', fields: [["medicineId","medicine_id"],["batchNumber","batch_number"],["supplier","supplier"],["invoiceNumber","invoice_number"],["purchaseOrderNumber","purchase_order_number"],["deliveryDate","delivery_date"],["manufacturingDate","manufacturing_date"],["expirationDate","expiration_date"],["packageQuantity","package_quantity"],["unitsPerPackage","units_per_package"],["quantityReceived","quantity_received"],["physicalQuantity","physical_quantity"],["usableQuantity","usable_quantity"],["quarantinedQuantity","quarantined_quantity"],["pendingDisposalQuantity","pending_disposal_quantity"],["writtenOffQuantity","written_off_quantity"],["unitCost","unit_cost"],["totalCost","total_cost"],["storageLocation","storage_location"],["status","status"],["createdBy","created_by"],["createdAt","created_at"],["updatedAt","updated_at"]] },
+  PhysicalCountSessions: { table: 'physical_count_sessions', id: 'countSessionId', fields: [["countTitle","count_title"],["countType","count_type"],["scope","scope"],["countDate","count_date"],["startTime","start_time"],["endTime","end_time"],["storageLocation","storage_location"],["leadAuditor","lead_auditor"],["countedBy","counted_by"],["verifiedBy","verified_by"],["approvedBy","approved_by"],["referenceCode","reference_code"],["blindCountEnabled","blind_count_enabled"],["status","status"],["notes","notes"],["reconciledAt","reconciled_at"],["reconciledBy","reconciled_by"],["doctorRemarks","doctor_remarks"],["correctionStatus","correction_status"],["correctionDate","correction_date"],["correctionNotes","correction_notes"],["createdBy","created_by"],["createdAt","created_at"],["updatedAt","updated_at"]] },
+  PhysicalCountItems: { table: 'physical_count_items', id: 'countItemId', fields: [["countSessionId","count_session_id"],["medicineId","medicine_id"],["batchId","batch_id"],["systemQuantity","system_quantity"],["firstPhysicalCount","first_physical_count"],["recountQuantity","recount_quantity"],["finalAcceptedCount","final_accepted_count"],["difference","difference"],["classification","classification"],["recountRequired","recount_required"],["verificationStatus","verification_status"],["boxesCounted","boxes_counted"],["loosePiecesCounted","loose_pieces_counted"],["unitsPerPackage","units_per_package"],["notes","notes"],["recordJSON","record_json"],["status","status"],["reconciledAt","reconciled_at"],["reconciledBy","reconciled_by"],["reconciliationRemarks","reconciliation_remarks"],["isDuplicate","is_duplicate"]] },
+  MedicineAdjustments: { table: 'inventory_adjustments', id: 'adjustmentId', fields: [["countSessionId","count_session_id"],["medicineId","medicine_id"],["batchId","batch_id"],["batchNumber","batch_number"],["systemQuantity","system_quantity"],["physicalCount","physical_count"],["difference","difference"],["adjustmentDirection","adjustment_direction"],["adjustmentQuantity","adjustment_quantity"],["adjustmentClassification","adjustment_classification"],["auditorName","auditor_name"],["verifiedBy","verified_by"],["approvedBy","approved_by"],["auditReferenceCode","audit_reference_code"],["justification","justification"],["correctionOfAdjustmentId","correction_of_adjustment_id"],["adjustmentDate","adjustment_date"],["status","status"],["createdBy","created_by"],["createdAt","created_at"]] },
+  MedicineLedger: { table: 'inventory_transactions', id: 'ledgerId', fields: [["transactionType","transaction_type"],["medicineId","medicine_id"],["batchId","batch_id"],["patientId","patient_id"],["referenceNumber","reference_number"],["quantityIn","quantity_in"],["quantityOut","quantity_out"],["physicalStockEffect","physical_stock_effect"],["usableStockEffect","usable_stock_effect"],["runningPhysicalBalance","running_physical_balance"],["runningUsableBalance","running_usable_balance"],["responsibleUser","responsible_user"],["auditor","approved_by"],["reason","reason"],["status","status"]] },
+  InventoryAuditLog: { table: 'audit_events', id: 'auditLogId', fields: [["dateTime","event_time"],["user","user_name"],["action","action"],["recordType","record_type"],["recordId","record_id"],["previousValue","previous_value"],["newValue","new_value"],["reason","reason"],["sessionInformation","device_information"],["status","status"]] }
+};
+function inventoryRow(collection, record) {
+  const spec = INVENTORY_SYNC_MAP[collection];
+  if (!spec || !record || typeof record !== 'object' || Array.isArray(record)) return null;
+  const id = String(record[spec.id] || '').trim();
+  if (!id) throw new Error('Missing inventory record identifier for ' + collection);
+  const row = { id };
+  for (const [local, remote] of spec.fields) {
+    if (!Object.prototype.hasOwnProperty.call(record, local)) continue;
+    let value = record[local];
+    if (value === undefined || value === '') continue;
+    if (local === 'recordJSON' && typeof value === 'string') {
+      try { value = JSON.parse(value); } catch { throw new Error('Invalid inventory record JSON'); }
+    }
+    if (local === 'dateTime' || /(?:At|Date)$/.test(local)) {
+      if (local === 'dateTime' || /At$/.test(local)) value = timestamp(value);
+      else value = dateOnly(value);
+    }
+    if (value !== null) row[remote] = value;
+  }
+  return { table: spec.table, row };
+}
+
 async function upsertOne(supabase, table, row, onConflict = 'id') {
   const { error } = await supabase.from(table).upsert(row, { onConflict, ignoreDuplicates: false });
   if (error) throw new Error(table + ': ' + error.message);
@@ -230,6 +264,14 @@ export async function handler(event) {
   });
 
   try {
+    if (payload.type === 'inventory_record' && payload.action === 'save') {
+      const collection = String(payload.data.collection || '');
+      const mapped = inventoryRow(collection, payload.data.record);
+      if (!mapped) return json(400, { ok:false, error:'Unsupported inventory collection: ' + collection });
+      await upsertOne(supabase, mapped.table, mapped.row);
+      return await successResponse(supabase, payload);
+    }
+
     if (payload.type === 'patient' && payload.action === 'save') {
       await upsertOne(supabase, 'patients', mapPatient(payload.data));
       return await successResponse(supabase, payload);
