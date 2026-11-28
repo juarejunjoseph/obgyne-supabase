@@ -211,8 +211,32 @@ while ($true) {
           }
         } catch {
           Write-Host ''
-          Write-Host 'Token was NOT accepted by Netlify.' -ForegroundColor Red
-          Write-Host 'Copy the current IMPORT_ADMIN_TOKEN exactly from your Netlify environment configuration and try again.'
+          $statusCode = $null
+          $responseText = ''
+          if ($_.Exception.Response) {
+            try { $statusCode = [int]$_.Exception.Response.StatusCode } catch {}
+            try {
+              $reader = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())
+              $responseText = $reader.ReadToEnd()
+              $reader.Close()
+            } catch {}
+          }
+          if ($statusCode -eq 401) {
+            Write-Host 'Netlify rejected the token (HTTP 401).' -ForegroundColor Red
+            Write-Host 'Verify IMPORT_ADMIN_TOKEN in the Netlify environment for the production site.'
+          } elseif ($statusCode) {
+            Write-Host ('Netlify returned HTTP ' + $statusCode + '. This does NOT necessarily mean the token is wrong.') -ForegroundColor Red
+          } else {
+            Write-Host 'Could not complete the Netlify request. The token has NOT been verified.' -ForegroundColor Red
+            Write-Host ('Network or TLS error: ' + $_.Exception.Message)
+          }
+          if ($responseText) {
+            try {
+              $serverError = ($responseText | ConvertFrom-Json).error
+              if ($serverError) { Write-Host ('Server error: ' + $serverError) }
+            } catch {}
+          }
+          Write-Host 'The previous local token configuration was not changed.'
         }
         Write-Host ''
         Read-Host 'Press Enter to return to the Local Hub Control'
