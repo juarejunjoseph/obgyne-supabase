@@ -1171,11 +1171,9 @@ function startCloudChangeWatcher() {
 
   if (isRunningFromLocalHub()) {
     startLocalHubEventStream();
-    // Poll only as a fallback. The Local Hub event stream handles local
-    // changes immediately, while this check notices Doctor/cloud updates.
-    // The UI is never rebuilt while Staff is typing, editing, or printing.
-    CLOUD_WATCH_TIMER = setInterval(() => autoCloudSync(), 60000);
-    setTimeout(() => autoCloudSync(), 1200);
+    // Poll every 5s as a fallback alongside /local-hub/events SSE so other clinic devices receive updates immediately.
+    CLOUD_WATCH_TIMER = setInterval(() => autoCloudSync(), 5000);
+    setTimeout(() => autoCloudSync(), 600);
   } else {
     CLOUD_WATCH_TIMER = setInterval(() => autoCloudSync(), 60000);
     setTimeout(() => autoCloudSync(), 1500);
