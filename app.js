@@ -1451,6 +1451,7 @@ function deleteVisitRecord(visitId) {
   const removeIds = new Set([visit.id, ...attached.map(c => c.id)]);
   saveCharts(getCharts().filter(c => !removeIds.has(c.id)));
   removeIds.forEach(id => addToSyncQueue({ type:'chart_delete', action:'delete', data:{id, patientId:visit.patientId, deletedAt:new Date().toISOString()} }));
+  if (typeof syncPendingRecords === 'function' && navigator.onLine) syncPendingRecords(false).catch(() => {});
   state.view='patientDetail';
   state.patientProfileTab='history';
   render();
@@ -1465,6 +1466,7 @@ function deleteUnscheduledVisit(groupId, date) {
   const ids = new Set(docs.map(c=>c.id));
   saveCharts(getCharts().filter(c=>!ids.has(c.id)));
   ids.forEach(id=>addToSyncQueue({type:'chart_delete',action:'delete',data:{id,patientId:p.id,deletedAt:new Date().toISOString()}}));
+  if (typeof syncPendingRecords === 'function' && navigator.onLine) syncPendingRecords(false).catch(() => {});
   render();
   toast('Unscheduled visit records deleted.', 'success');
 }

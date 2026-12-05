@@ -850,9 +850,26 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
     const activeCloudCharts = cloudCharts.filter(c => !deletedChartIds.has(c.id) && !deletedPatientIds.has(c.patientId));
     const activeCloudAppointments = cloudAppointments.filter(a => !deletedAppointmentIds.has(a.id) && !deletedPatientIds.has(a.patientId));
 
+    const authoritativeLocalHub = result.localHubAuthoritative === true;
+    const queuedChartIds = new Set(getSyncQueue().filter(i => i.payload?.type === 'chart').map(i => i.payload.data?.id).filter(Boolean));
+    const queuedApptIds = new Set(getSyncQueue().filter(i => i.payload?.type === 'appointment').map(i => i.payload.data?.id).filter(Boolean));
+    const cloudChartIdSet = new Set(activeCloudCharts.map(c => c.id));
+    const cloudApptIdSet = new Set(activeCloudAppointments.map(a => a.id));
+
+    const filteredLocalCharts = getCharts().filter(c => {
+      if (deletedChartIds.has(c.id) || deletedPatientIds.has(c.patientId)) return false;
+      if (authoritativeLocalHub && c.syncStatus === 'synced' && !queuedChartIds.has(c.id) && !cloudChartIdSet.has(c.id)) return false;
+      return true;
+    });
+    const filteredLocalAppts = getAppointments().filter(a => {
+      if (deletedAppointmentIds.has(a.id) || deletedPatientIds.has(a.patientId)) return false;
+      if (authoritativeLocalHub && a.syncStatus === 'synced' && !queuedApptIds.has(a.id) && !cloudApptIdSet.has(a.id)) return false;
+      return true;
+    });
+
     savePatients(replaceLocal ? activeCloudPatients : mergePatientRecords(getPatients().filter(p => !deletedPatientIds.has(p.id)), activeCloudPatients));
-    saveCharts(replaceLocal ? activeCloudCharts : mergeByNewest(getCharts().filter(c => !deletedChartIds.has(c.id) && !deletedPatientIds.has(c.patientId)), activeCloudCharts));
-    saveAppointments(replaceLocal ? activeCloudAppointments : mergeByNewest(getAppointments().filter(a => !deletedAppointmentIds.has(a.id) && !deletedPatientIds.has(a.patientId)), activeCloudAppointments));
+    saveCharts(replaceLocal ? activeCloudCharts : mergeByNewest(filteredLocalCharts, activeCloudCharts));
+    saveAppointments(replaceLocal ? activeCloudAppointments : mergeByNewest(filteredLocalAppts, activeCloudAppointments));
 
     localStorage.setItem(SYNC_KEYS.lastPull, new Date().toISOString());
     if (result.revision) localStorage.setItem(SYNC_KEYS.cloudRevision, String(result.revision));
@@ -1044,7 +1061,7 @@ function isUiSafeForBackgroundRender() {
   if (document.hidden || window.__obgPrintInProgress) return false;
   if (typeof state !== 'undefined' && !state.loggedIn) return false;
   if (typeof state !== 'undefined' && state.view === 'formEditor') return false;
-  if (Date.now() - LAST_USER_ACTIVITY_AT < 3500) return false;
+  if (Date.now() - LAST_USER_ACTIVITY_AT < 1500) return false;
 
   const active = document.activeElement;
   if (active && (
@@ -1065,7 +1082,7 @@ function scheduleDeferredCloudRender() {
     const modal = document.getElementById('modalMount');
     if (typeof state !== 'undefined' && state.loggedIn && state.view === 'patients' &&
         !document.hidden && !window.__obgPrintInProgress &&
-        !(modal && modal.innerHTML.trim()) && Date.now() - LAST_USER_ACTIVITY_AT >= 3500 &&
+        !(modal && modal.innerHTML.trim()) && Date.now() - LAST_USER_ACTIVITY_AT >= 1500 &&
         typeof refreshPatientListRows === 'function' && refreshPatientListRows()) {
       window.__obgDeferredUiRender = false;
       return;
@@ -1075,16 +1092,12 @@ function scheduleDeferredCloudRender() {
       return;
     }
 
-    // Only passive screens are refreshed automatically. Clinical editors,
-    // patient profiles, reports, inventory work, and print workflows update
-    // on the user's next normal navigation so background sync never steals
-    // focus or destroys in-progress work.
-    const passiveViews = new Set(['dashboard', 'patients', 'patientDetail', 'history']);
+    const passiveViews = new Set(['dashboard', 'patients', 'todayPatients', 'patientDetail', 'history', 'appointments', 'inventory', 'physicalCount', 'dispensing']);
     if (typeof state !== 'undefined' && !passiveViews.has(state.view)) return;
 
     if (typeof render === 'function') render();
     window.__obgDeferredUiRender = false;
-  }, 1200);
+  }, 350);
 }
 
 function startLocalHubEventStream() {
