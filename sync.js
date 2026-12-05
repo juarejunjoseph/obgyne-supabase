@@ -32,9 +32,15 @@ function hideSyncProgress(delay = 500) {
     document.querySelectorAll('[data-sync-live-status]').forEach(node => {
       node.classList.remove('sync-live');
       const pending = getSyncQueue().length;
-      node.textContent = navigator.onLine
-        ? (pending ? `Supabase: ${pending} pending` : 'Supabase: Connected')
-        : 'Supabase: Offline';
+      if (isRunningFromLocalHub()) {
+        node.textContent = navigator.onLine
+          ? (pending ? `Local Server: ${pending} pending` : 'Local Server: Connected')
+          : 'Local Server: Offline';
+      } else {
+        node.textContent = navigator.onLine
+          ? (pending ? `Supabase: ${pending} pending` : 'Supabase: Connected')
+          : 'Supabase: Offline';
+      }
     });
   }, delay);
 }
@@ -201,7 +207,7 @@ function isOnlineSyncEnabled() {
 }
 
 function isCloudDatabaseEnabled() {
-  return typeof getDatabaseConfig === 'function' && getDatabaseConfig().enabled === true;
+  return isRunningFromLocalHub() || (typeof getDatabaseConfig === 'function' && getDatabaseConfig().enabled === true);
 }
 
 function normalizeAppsScriptUrl(url) {
@@ -1006,7 +1012,9 @@ window.addEventListener('beforeprint', () => { window.__obgPrintInProgress = tru
 window.addEventListener('afterprint', () => { window.__obgPrintInProgress = false; markLocalHubUserActivity(); scheduleDeferredCloudRender(); });
 
 function isRunningFromLocalHub() {
-  return window.location.port === '8787';
+  const host = String(window.location.hostname || '').toLowerCase();
+  const port = String(window.location.port || '');
+  return port === '8780' || port === '8787' || host.endsWith('.local') || host === '127.0.0.1' || host === 'localhost' || /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
 }
 
 function isUiSafeForBackgroundRender() {

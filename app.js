@@ -257,8 +257,8 @@ function layout() {
           <h1>${screenTitle()}</h1>
           <div class="topbar-tools">
             <span data-notification-controls>${notificationBell()}</span>
-            <button type="button" class="notification-bell quick-cloud-refresh" onclick="quickRefreshCloudRecords()" aria-label="Download latest Supabase data" title="Download latest Supabase data">↻</button>
-            <span>${esc((getCurrentUser() || {}).fullName || (getCurrentUser() || {}).username || '')} · <span data-sync-live-status>${navigator.onLine ? 'Supabase: Connected' : 'Supabase: Offline'}</span> · v${APP_VERSION}</span>
+            <button type="button" class="notification-bell quick-cloud-refresh" onclick="refreshPortalBrowser()" aria-label="Refresh Browser" title="Refresh Browser">↻</button>
+            <span>${esc((getCurrentUser() || {}).fullName || (getCurrentUser() || {}).username || '')} · <span data-sync-live-status>${navigator.onLine ? (typeof isRunningFromLocalHub === 'function' && isRunningFromLocalHub() ? 'Local Server: Connected' : 'Server: Connected') : 'Server: Offline'}</span> · v${APP_VERSION}</span>
             <button type="button" class="icon-btn" onclick="openSystemMenu()" aria-label="Open settings and tools" title="Settings and Tools">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.95L14.37 2.8a.49.49 0 0 0-.49-.4h-3.84a.49.49 0 0 0-.49.4l-.36 2.51c-.59.24-1.14.56-1.65.95L5.15 5.3a.49.49 0 0 0-.61.22L2.62 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.09.65-.09.97 0 .31.03.62.08.92l-2.02 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.38.31.61.22l2.38-.96c.51.4 1.07.72 1.66.96l.36 2.5c.04.24.24.41.49.41h3.84c.25 0 .45-.17.49-.41l.36-2.5c.59-.24 1.14-.56 1.65-.95l2.39.95c.23.09.49 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.02-1.59ZM12 15.5A3.5 3.5 0 1 1 12 8a3.5 3.5 0 0 1 0 7.5Z"/></svg>
             </button>
@@ -331,7 +331,8 @@ async function login() {
     }
     // The clinic token is needed only when this browser has no valid server session.
     // Never save the token or a substitute for it in localStorage.
-    if (navigator.onLine && typeof requestSupabaseSnapshot === 'function') {
+    const localHubMode = typeof isRunningFromLocalHub === 'function' && isRunningFromLocalHub();
+    if (!localHubMode && navigator.onLine && typeof requestSupabaseSnapshot === 'function') {
       try {
         await requestSupabaseSnapshot('ping', false);
       } catch (authError) {
@@ -2007,66 +2008,6 @@ function notificationSettingsSection() {
 function settingsScreen() {
   const s = getSettings();
   return `
-    ${userAccountsSettingsCard()}
-
-    <div class="card">
-      <h2 class="section-title">Database & Sync</h2>
-      <p class="help-text"><b>SQL Migration:</b> Google Apps Script is being replaced by Supabase PostgreSQL. Configure only the public browser-safe connection values here. Never enter a database password, Supabase secret key, or service-role key.</p>
-
-      <div class="form-grid">
-        <div class="field">
-          <label>Cloud Database Provider</label>
-          <select id="set_cloudProvider" name="cloudProvider">
-            <option value="supabase" ${String(s.cloudProvider || 'supabase') === 'supabase' ? 'selected' : ''}>Supabase PostgreSQL</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Sync Strategy</label>
-          <select id="set_syncMode" name="syncMode">
-            <option value="changes-only" ${String(s.syncMode || 'changes-only') === 'changes-only' ? 'selected' : ''}>Changed records only (recommended)</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="field">
-        <label>Supabase Project URL</label>
-        <input id="set_supabaseUrl" name="supabaseUrl" value="${attr(s.supabaseUrl || '')}" placeholder="https://your-project.supabase.co" autocomplete="off">
-      </div>
-
-      <div class="field">
-        <label>Supabase Publishable / anon Key</label>
-        <input id="set_supabaseAnonKey" name="supabaseAnonKey" type="password" value="${attr(s.supabaseAnonKey || '')}" placeholder="Public browser-safe key only" autocomplete="new-password">
-        <p class="help-text" style="margin-top:6px">Do not use <b>sb_secret_*</b>, a service-role key, or a PostgreSQL password here.</p>
-      </div>
-
-      <div class="form-grid">
-        <label class="check-item"><input id="set_cloudDatabaseEnabled" type="checkbox" ${s.cloudDatabaseEnabled ? 'checked' : ''}> Enable Cloud Database</label>
-        <label class="check-item"><input id="set_realtimeEnabled" type="checkbox" ${s.realtimeEnabled !== false ? 'checked' : ''}> Enable Realtime Updates</label>
-      </div>
-
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border,#e5e7eb)">
-        <h3 style="margin:0 0 8px;font-size:15px">Clinic Local Hub</h3>
-        <p class="help-text">Run the Local Hub on one clinic computer to share the portal over the same Wi-Fi. Use that computer's clinic-Wi-Fi address, for example <b>http://192.168.1.20:8787</b>. The hub keeps a local cache and local pending queue, then forwards changes to Supabase when internet is available.</p>
-        <div class="field">
-          <label>Local Clinic Hub URL</label>
-          <input id="set_localHubUrl" name="localHubUrl" value="${attr(s.localHubUrl || 'http://obgyne.local:8787')}" placeholder="http://obgyne.local:8787" autocomplete="off">
-        </div>
-        <div class="form-grid">
-          <label class="check-item"><input id="set_localHubEnabled" type="checkbox" ${s.localHubEnabled ? 'checked' : ''}> Enable Local Clinic Hub</label>
-          <label class="check-item"><input id="set_preferLocalHub" type="checkbox" ${s.preferLocalHub !== false ? 'checked' : ''}> Prefer Local Hub on Clinic Wi-Fi</label>
-        </div>
-      </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-        <button type="button" class="btn btn-primary" onclick="saveProfileSettings()">Save Database Configuration</button>
-        <button type="button" class="btn btn-success" onclick="saveProfileSettings(false); testDatabaseConnection(true)">Test Cloud Database</button>
-        <button type="button" class="btn btn-secondary" onclick="saveProfileSettings(false); testLocalHubConnection(true)">Test Local Hub</button>
-        <button type="button" class="btn btn-secondary" onclick="saveProfileSettings(false); openLocalHubPortal()">Open Local Portal</button>
-      </div>
-
-      <p class="help-text" style="margin-top:12px"><b>Data routing:</b> Supabase remains the cloud source of truth. When the Clinic Local Hub is used, both clinic devices can work through the same LAN cache; queued local changes are forwarded to Supabase when internet access is available.</p>
-    </div>
-
     <div class="card">
       <h2 class="section-title">Doctor / Print Profile</h2>
       <div class="form-grid">
@@ -2085,61 +2026,6 @@ function settingsScreen() {
       ${settingTextArea('Clinic Address 3', 'clinic3', s.clinic3)}
       ${settingTextArea('Affiliations separated by semicolon ;', 'affiliations', s.affiliations)}
       <button type="button" class="btn btn-primary" onclick="saveProfileSettings()">Save Settings</button>
-    </div>
-
-    <div class="card">
-      <h2 class="section-title">Data & Storage</h2>
-      <p class="help-text">Manage data stored on this device. These local actions do <b>not</b> erase cloud database records.</p>
-
-      <div class="card" style="margin:12px 0 0;padding:14px;background:var(--surface-2,#f7f9fa)">
-        <h3 style="margin:0 0 8px;font-size:15px">Local Database</h3>
-        <p class="help-text" style="margin:0 0 10px">
-          The current portal stores its main offline records in browser storage (including localStorage). If an IndexedDB database exists, the reset tools also remove it.
-        </p>
-        <div id="localStorageStatus" class="help-text" style="margin-bottom:10px">Storage status will be checked when opened.</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-secondary" onclick="showLocalStorageStatus()">Check Local Storage</button>
-          <button type="button" class="btn btn-danger" onclick="resetLocalDatabaseFromSettings()">Reset Local Database</button>
-        </div>
-      </div>
-
-      <div class="card" style="margin:12px 0 0;padding:14px;background:var(--surface-2,#f7f9fa)">
-        <h3 style="margin:0 0 8px;font-size:15px">Reset Selected Local Data</h3>
-        <div class="form-grid-3">
-          <label class="check-item"><input id="reset_patients" type="checkbox"> Patient Records</label>
-          <label class="check-item"><input id="reset_charts" type="checkbox"> Clinical Records</label>
-          <label class="check-item"><input id="reset_inventory" type="checkbox"> Medicine Inventory</label>
-          <label class="check-item"><input id="reset_appointments" type="checkbox"> Appointments</label>
-          <label class="check-item"><input id="reset_audit" type="checkbox"> Audit Logs</label>
-          <label class="check-item"><input id="reset_sync" type="checkbox"> Sync Queue / Sync Metadata</label>
-        </div>
-        <p class="help-text"><b>No password is required here.</b> Choose the modules you want to remove. This action affects only this device; Cloud database records remain unchanged.</p>
-        <button type="button" class="btn btn-danger" onclick="resetSelectedLocalDataFromSettings()">Reset Selected Data</button>
-      </div>
-
-      <div class="card" style="margin:12px 0 0;padding:14px;background:var(--surface-2,#f7f9fa)">
-        <h3 style="margin:0 0 8px;font-size:15px">Application Cache</h3>
-        <p class="help-text">Clears browser Cache Storage and related temporary local data. It does not delete cloud database data.</p>
-        <button type="button" class="btn btn-secondary" onclick="clearLocalApplicationCacheFromSettings()">Clear Local Cache</button>
-      </div>
-    </div>
-
-    <div class="card danger-zone-card">
-      <h2 class="section-title danger-zone-title">Danger Zone</h2>
-      <p class="help-text"><b>Administrator only.</b> Export a backup first when possible. Local reset actions do not erase cloud database data.</p>
-      <div class="field" style="max-width:360px">
-        <label>Administrator Password</label>
-        <input id="local_reset_password" type="password" autocomplete="current-password" placeholder="Enter your administrator password">
-      </div>
-      <label class="check-item local-reset-confirm"><input id="local_reset_confirm" type="checkbox"> I understand that deleted local records cannot be recovered from this device.</label>
-      <p id="localResetError" class="status-bad"></p>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" class="btn btn-danger" onclick="factoryResetLocalDataFromSettings()">Factory Reset This Device</button>
-        <button type="button" class="btn btn-secondary" disabled title="Cloud reset will be re-enabled after the PostgreSQL migration is complete.">Cloud Database Reset — Migration Pending</button>
-      </div>
-      <p class="help-text" style="margin-top:10px"><b>Factory Reset This Device</b> clears all portal data stored locally, including IndexedDB (if present), localStorage, sessionStorage, and application caches. Cloud database data remains intact.</p>
-      <p class="help-text" style="margin-top:6px"><b>Cloud Database Reset</b> is intentionally disabled during the PostgreSQL migration until authenticated server-side administration is implemented.</p>
     </div>
   `;
 }
@@ -2383,16 +2269,8 @@ function settingTextArea(label, key, value) {
 }
 
 function saveProfileSettings(showMessage = true) {
-  saveSettings({
-    cloudProvider: val('set_cloudProvider') || 'supabase',
-    cloudDatabaseEnabled: !!document.getElementById('set_cloudDatabaseEnabled')?.checked,
-    supabaseUrl: val('set_supabaseUrl'),
-    supabaseAnonKey: val('set_supabaseAnonKey'),
-    realtimeEnabled: !!document.getElementById('set_realtimeEnabled')?.checked,
-    syncMode: val('set_syncMode') || 'changes-only',
-    localHubEnabled: !!document.getElementById('set_localHubEnabled')?.checked,
-    localHubUrl: val('set_localHubUrl') || 'http://obgyne.local:8787',
-    preferLocalHub: !!document.getElementById('set_preferLocalHub')?.checked,
+  const current = getSettings();
+  saveSettings(Object.assign({}, current, {
     doctorName: val('set_doctorName'),
     doctorTitle: val('set_doctorTitle'),
     qualification: val('set_qualification'),
@@ -2404,7 +2282,7 @@ function saveProfileSettings(showMessage = true) {
     clinic2: val('set_clinic2'),
     clinic3: val('set_clinic3'),
     affiliations: val('set_affiliations')
-  });
+  }));
   if (showMessage) alert('Settings saved.');
   render();
 }
@@ -2686,17 +2564,8 @@ function openSystemMenu() {
           <button type="button" class="btn" onclick="closeModal()">×</button>
         </div>
         <div class="modal-body system-menu-list">
-          <button type="button" class="system-menu-btn" onclick="closeModal(); downloadLatestDataForStaff()">
-            <span class="system-menu-icon">↻</span><span><b>Re-download Supabase Records</b><small>Admin and Staff: safely download and merge the latest patients, charts, and appointments. Does not erase local records.</small></span>
-          </button>
-          ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); syncDatabaseNow()">
-            <span class="system-menu-icon">☁</span><span><b>Sync Supabase Now</b><small>Administrative recovery sync. Normal Doctor and Staff syncing is automatic.</small></span>
-          </button>
-          <button type="button" class="system-menu-btn" onclick="openSyncQueueActivity()">
-            <span class="system-menu-icon">☷</span><span><b>Sync Diagnostics</b><small>Administrator troubleshooting for pending uploads and recent sync activity.</small></span>
-          </button>` : '<div class="system-menu-note"><b>Supabase sync is automatic.</b><br>New patient and chart records are downloaded automatically; no manual sync is required.</div>'}
           ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); goView('settings')">
-            <span class="system-menu-icon">⚙</span><span><b>Profile / Settings</b><small>User accounts, cloud connection, doctor and print information</small></span>
+            <span class="system-menu-icon">⚙</span><span><b>Profile / Settings</b><small>Doctor and print information</small></span>
           </button>` : ''}
           <button type="button" class="system-menu-btn" onclick="exportBackup(); closeModal()">
             <span class="system-menu-icon">⇩</span><span><b>Export Backup</b><small>Download a local JSON backup</small></span>
@@ -2705,13 +2574,9 @@ function openSystemMenu() {
             <span class="system-menu-icon">⇧</span><span><b>Import Backup</b><small>Restore a JSON backup file into this browser</small></span>
           </button>
           <input id="systemImportFile" type="file" accept=".json" hidden onchange="handleImportBackup(this.files[0]); closeModal()">
-          ${isAdministrator() ? `<button type="button" class="system-menu-btn" onclick="closeModal(); uploadLocalBackupToSupabase()">
-            <span class="system-menu-icon">☁</span><span><b>Complete Import to Supabase</b><small>Upload the restored local patients, charts, appointments, medicines, inventory, and Physical Count records to PostgreSQL</small></span>
-          </button>` : ''}
           <button type="button" class="system-menu-btn danger" onclick="closeModal(); logout()">
             <span class="system-menu-icon">⏻</span><span><b>Logout</b><small>Close the current clinic session</small></span>
           </button>
-          <div class="system-menu-note">Pending queue: ${queueCount}</div>
         </div>
       </div>
     </div>`;
@@ -2789,19 +2654,13 @@ function openSyncQueueActivity() {
     </div>`;
 }
 
-let QUICK_CLOUD_REFRESH_IN_PROGRESS = false;
-async function quickRefreshCloudRecords() {
-  if (QUICK_CLOUD_REFRESH_IN_PROGRESS) return;
-  QUICK_CLOUD_REFRESH_IN_PROGRESS = true;
-  document.querySelectorAll('.quick-cloud-refresh').forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
+async function refreshPortalBrowser() {
   try {
-    await downloadOnlineRecords(false, false, false, false);
-    toast('Latest Supabase records downloaded. Unsent changes are preserved.', 'success');
-  } catch (error) {
-    toast('Refresh failed: ' + (error.message || error), 'error');
+    if (typeof downloadOnlineRecords === 'function') {
+      await downloadOnlineRecords(false, false, true, false).catch(() => {});
+    }
   } finally {
-    QUICK_CLOUD_REFRESH_IN_PROGRESS = false;
-    document.querySelectorAll('.quick-cloud-refresh').forEach(button => { button.disabled = false; button.removeAttribute('aria-busy'); });
+    window.location.reload();
   }
 }
 
