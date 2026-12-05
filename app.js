@@ -2458,10 +2458,11 @@ function showPersistentStaffRecordAttention(items) {
     `<div id="${id}" class="toast toast-warning">
       <div class="toast-icon">🔔</div>
       <div><b>New Staff Notification</b><p>${esc(latest.message)}${unseen.length > 1 ? ` (+${unseen.length - 1} more)` : ''}</p></div>
-      <button type="button" onclick="state.notificationPanelOpen=true; render()">View</button>
+      <button type="button" class="toast-view-btn" onclick="state.notificationPanelOpen=true; document.getElementById('${id}')?.remove(); render()">View</button>
       <button type="button" onclick="document.getElementById('${id}')?.remove()">×</button>
     </div>`
   );
+  setTimeout(() => document.getElementById(id)?.remove(), 5000);
   writeLocal(STAFF_NOTIFICATION_ATTENTION_KEY, seen.concat(unseen.map(item => item.id)).slice(-200));
 }
 
