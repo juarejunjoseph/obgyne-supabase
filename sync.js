@@ -34,8 +34,8 @@ function hideSyncProgress(delay = 500) {
       const pending = getSyncQueue().length;
       if (isRunningFromLocalHub()) {
         node.textContent = navigator.onLine
-          ? (pending ? `Local Server: ${pending} pending` : 'Local Server: Connected')
-          : 'Local Server: Offline';
+          ? (pending ? `Local Database: ${pending} pending` : 'Local Database: Connected')
+          : 'Local Database: Disconnected';
       } else {
         node.textContent = navigator.onLine
           ? (pending ? `Supabase: ${pending} pending` : 'Supabase: Connected')
@@ -395,7 +395,7 @@ async function performSyncPendingRecords(showAlert = false) {
 
     setSyncProgress(
       basePercent + ((currentNumber - 1) / Math.max(totalItems, 1)) * rangePercent,
-      'Uploading to Supabase',
+      isRunningFromLocalHub() ? 'Saving to Local Database' : 'Uploading to Supabase',
       `Record ${currentNumber} of ${totalItems} · ${item.payload && item.payload.type ? item.payload.type.replace(/_/g, ' ') : 'clinical record'}`
     );
 
@@ -1244,9 +1244,15 @@ function updateQueueIndicators() {
   });
   if (!SYNC_VISUAL_STATE.active) {
     document.querySelectorAll('[data-sync-live-status]').forEach(element => {
-      element.textContent = navigator.onLine
-        ? (count ? `Supabase: ${count} pending` : 'Supabase: Connected')
-        : 'Supabase: Offline';
+      if (isRunningFromLocalHub()) {
+        element.textContent = navigator.onLine
+          ? (count ? `Local Database: ${count} pending` : 'Local Database: Connected')
+          : 'Local Database: Disconnected';
+      } else {
+        element.textContent = navigator.onLine
+          ? (count ? `Supabase: ${count} pending` : 'Supabase: Connected')
+          : 'Supabase: Offline';
+      }
     });
   }
   const progressQueue = document.getElementById('syncProgressQueue');
