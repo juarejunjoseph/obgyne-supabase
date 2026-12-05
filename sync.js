@@ -440,6 +440,9 @@ async function performSyncPendingRecords(showAlert = false) {
       }
       console.error('Supabase record upload failed:', error);
       addSyncActivity('error', item.payload, error && error.message ? error.message : 'Unknown sync error.');
+      if (typeof toast === 'function') {
+        toast('Local server sync error: ' + (error && error.message ? error.message : 'Unknown error'), 'error');
+      }
 
       // If the device lost its secure sync session, keep this and all later
       // records pending so nothing is silently dropped or reordered.
