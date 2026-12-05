@@ -160,6 +160,10 @@ function cleanupLegacySystemQueue() {
 function addToSyncQueue(payload) {
   if (!payload || !payload.type || !payload.data) return;
 
+  if (isRunningFromLocalHub()) {
+    try { localStorage.removeItem(SYNC_KEYS.inventoryUnsupported); } catch (e) {}
+  }
+
   if (payload.type === 'inventory_record' && localStorage.getItem(SYNC_KEYS.inventoryUnsupported) === '1') {
     try {
       pauseInventoryUpload({ queueId: createId('QUEUE'), payload, createdAt: new Date().toISOString() }, 'Inventory uploads are unavailable on the server.');
@@ -387,6 +391,9 @@ async function performSyncPendingRecords(showAlert = false) {
   const syncedAt = new Date().toISOString();
 
   // Preserve queue order so a newly-created patient is uploaded before its chart.
+  if (isRunningFromLocalHub()) {
+    try { localStorage.removeItem(SYNC_KEYS.inventoryUnsupported); } catch (e) {}
+  }
   for (let index = 0; index < queue.length; index += 1) {
     const item = queue[index];
     const currentNumber = index + 1;
@@ -824,6 +831,19 @@ async function performDownloadOnlineRecords(showAlert = true, replaceLocal = fal
     }
 
     if (result.inventory && typeof mergeInventoryCloudPayload === 'function') mergeInventoryCloudPayload(result);
+    if (result.inventory && Array.isArray(result.inventory.TodayDoneStatus)) {
+      try {
+        const currentDone = JSON.parse(localStorage.getItem('obgyne_today_done_v1') || '{}');
+        result.inventory.TodayDoneStatus.forEach(item => {
+          if (item && item.date && item.patientId) {
+            if (!currentDone[item.date]) currentDone[item.date] = {};
+            if (item.done) currentDone[item.date][item.patientId] = true;
+            else delete currentDone[item.date][item.patientId];
+          }
+        });
+        localStorage.setItem('obgyne_today_done_v1', JSON.stringify(currentDone));
+      } catch (e) {}
+    }
     if (typeof mergeCloudUsers === 'function') mergeCloudUsers(result.users || []);
 
     const activeCloudPatients = cloudPatients.filter(p => !deletedPatientIds.has(p.id));

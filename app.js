@@ -274,12 +274,130 @@ function layout() {
   `;
 }
 
-function todayPatientsBetaScreen(){ 
- const d=new Date().toISOString().slice(0,10), ps=getPatients(), rows=new Map();
- getAppointments().filter(a=>a.appointmentDate===d&&a.status!=="Cancelled").forEach(a=>{const p=ps.find(x=>x.id===a.patientId);if(p)rows.set(p.id,{p,status:"Scheduled Today"})});
- ps.forEach(p=>{const rd=String(p.recordDate||p.createdAt||"").slice(0,10);if(rd===d&&!rows.has(p.id))rows.set(p.id,{p,status:"New Patient"})});
- const list=[...rows.values()];
- return '<div class="card"><div class="section-head"><div><h2>Today&#39;s Patients (Beta)</h2><p class="muted">Automatic daily list for scheduled and newly registered visits.</p></div><button type="button" class="btn" onclick="goView(&quot;todayPatients&quot;)">Refresh list</button></div><p class="muted">'+formatDate(d)+' · '+list.length+' patient'+(list.length===1?'':'s')+'</p><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Patient</th><th>Address</th><th>Status</th></tr></thead><tbody>'+(list.map(r=>'<tr onclick="openPatient(&quot;'+attr(r.p.id)+'&quot;)" style="cursor:pointer"><td>'+formatDate(d)+'</td><td><strong>'+esc(r.p.name)+'</strong></td><td>'+esc(r.p.address||'—')+'</td><td><span class="badge">'+esc(r.status)+'</span></td></tr>').join('')||'<tr><td colspan="4">No patients identified for this date.</td></tr>')+'</tbody></table></div><p class="muted">Beta view for testing. Staff completion tracking remains in the local test module.</p></div>';
+function localTodayDateKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function recordLocalDateKey(val) {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getTodayDoneMap(dateKey) {
+  try {
+    const all = JSON.parse(localStorage.getItem('obgyne_today_done_v1') || '{}');
+    return all[dateKey] && typeof all[dateKey] === 'object' ? all[dateKey] : {};
+  } catch {
+    return {};
+  }
+}
+
+function toggleTodayDoneCheckup(dateKey, patientId, done) {
+  try {
+    const all = JSON.parse(localStorage.getItem('obgyne_today_done_v1') || '{}');
+    if (!all[dateKey] || typeof all[dateKey] !== 'object') all[dateKey] = {};
+    if (done) all[dateKey][patientId] = true;
+    else delete all[dateKey][patientId];
+    localStorage.setItem('obgyne_today_done_v1', JSON.stringify(all));
+  } catch {}
+  if (typeof addToSyncQueue === 'function') {
+    addToSyncQueue({
+      type: 'inventory_record',
+      action: 'save',
+      data: {
+        collection: 'TodayDoneStatus',
+        record: { id: `${dateKey}:${patientId}`, date: dateKey, patientId, done: Boolean(done), updatedAt: new Date().toISOString() }
+      }
+    });
+  }
+  render();
+}
+
+function todayPatientsBetaScreen() {
+  const d = localTodayDateKey();
+  const ps = getPatients();
+  const rows = new Map();
+
+  getAppointments().filter(a => recordLocalDateKey(a.appointmentDate) === d && a.status !== 'Cancelled').forEach(a => {
+    const p = ps.find(x => x.id === a.patientId);
+    if (p) rows.set(p.id, { p, status: 'Scheduled Today' });
+  });
+
+  getCharts().forEach(c => {
+    const n = normalizeChartRecordForDisplay(c);
+    const cd = recordLocalDateKey(getChartVisitDate(n) || n.documentDate || n.createdAt);
+    if (cd === d) {
+      const p = ps.find(x => x.id === n.patientId);
+      if (p && !rows.has(p.id)) rows.set(p.id, { p, status: 'Recorded Today' });
+    }
+  });
+
+  ps.forEach(p => {
+    const rd = recordLocalDateKey(p.recordDate);
+    const cr = recordLocalDateKey(p.createdAt);
+    const up = recordLocalDateKey(p.updatedAt);
+    if (rd === d || cr === d || up === d) {
+      if (!rows.has(p.id)) rows.set(p.id, { p, status: rd === d || cr === d ? 'New / Recorded Today' : 'Updated Today' });
+    }
+  });
+
+  const doneMap = getTodayDoneMap(d);
+  const allEntries = [...rows.values()];
+  const pendingList = allEntries.filter(r => !doneMap[r.p.id]);
+  const doneList = allEntries.filter(r => !!doneMap[r.p.id]);
+
+  const renderRow = (r, isDone) => `
+    <tr onclick="openPatient('${attr(r.p.id)}')" style="cursor:pointer">
+      <td onclick="event.stopPropagation()" style="width:52px;text-align:center">
+        <input type="checkbox" ${isDone ? 'checked' : ''} onchange="toggleTodayDoneCheckup('${attr(d)}','${attr(r.p.id)}',this.checked)" title="${isDone ? 'Move back to Today\'s Patients' : 'Mark as Done Check-up'}">
+      </td>
+      <td>${formatDate(d)}</td>
+      <td><strong>${esc(r.p.name)}</strong></td>
+      <td>${esc(r.p.address || '—')}</td>
+      <td><span class="badge">${esc(isDone ? 'Done Check-up' : r.status)}</span></td>
+    </tr>`;
+
+  return `
+    <div class="card" style="margin-bottom:16px">
+      <div class="section-head">
+        <div>
+          <h2>Today&#39;s Patients</h2>
+          <p class="muted">Scheduled, newly recorded, and charted patients for ${formatDate(d)}.</p>
+        </div>
+        <button type="button" class="btn" onclick="goView('todayPatients')">Refresh list</button>
+      </div>
+      <p class="muted">${formatDate(d)} · ${pendingList.length} waiting / ongoing</p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th style="width:52px;text-align:center">Done</th><th>Date</th><th>Patient</th><th>Address</th><th>Status</th></tr></thead>
+          <tbody>${pendingList.map(r => renderRow(r, false)).join('') || '<tr><td colspan="5">No pending patients for today.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <h3>Patients Done Check-up</h3>
+          <p class="muted">Untick a patient to move them back to Today&#39;s Patients.</p>
+        </div>
+        <span class="badge">${doneList.length} done</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th style="width:52px;text-align:center">Done</th><th>Date</th><th>Patient</th><th>Address</th><th>Status</th></tr></thead>
+          <tbody>${doneList.map(r => renderRow(r, true)).join('') || '<tr><td colspan="5">No patients marked done yet.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>`;
 }
 
 function screenTitle() {
@@ -1980,7 +2098,11 @@ function deleteChart(id) {
     action: 'delete',
     data: { id: chart.id, patientId: chart.patientId, deletedAt: new Date().toISOString() }
   });
+  if (typeof syncPendingRecords === 'function' && navigator.onLine) {
+    syncPendingRecords(false).catch(() => {});
+  }
   render();
+  toast('Clinical record deleted.', 'success');
 }
 
 function accessDeniedScreen() {
