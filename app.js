@@ -328,12 +328,15 @@ function todayPatientsBetaScreen() {
 
   getAppointments().filter(a => recordLocalDateKey(a.appointmentDate) === d && a.status !== 'Cancelled').forEach(a => {
     const p = ps.find(x => x.id === a.patientId);
-    if (p) rows.set(p.id, { p, status: 'Scheduled Today' });
+    if (p) {
+      const label = /booked|online|pending/i.test(String(a.status || '')) ? 'Online Booking' : 'Scheduled Today';
+      rows.set(p.id, { p, status: label });
+    }
   });
 
   getCharts().forEach(c => {
     const n = normalizeChartRecordForDisplay(c);
-    const cd = recordLocalDateKey(getChartVisitDate(n) || n.documentDate || n.createdAt);
+    const cd = recordLocalDateKey(getChartVisitDate(n) || n.documentDate);
     if (cd === d) {
       const p = ps.find(x => x.id === n.patientId);
       if (p && !rows.has(p.id)) rows.set(p.id, { p, status: 'Recorded Today' });
@@ -342,10 +345,8 @@ function todayPatientsBetaScreen() {
 
   ps.forEach(p => {
     const rd = recordLocalDateKey(p.recordDate);
-    const cr = recordLocalDateKey(p.createdAt);
-    const up = recordLocalDateKey(p.updatedAt);
-    if (rd === d || cr === d || up === d) {
-      if (!rows.has(p.id)) rows.set(p.id, { p, status: rd === d || cr === d ? 'New / Recorded Today' : 'Updated Today' });
+    if (rd === d && !rows.has(p.id)) {
+      rows.set(p.id, { p, status: 'Recorded Today' });
     }
   });
 
@@ -375,7 +376,7 @@ function todayPatientsBetaScreen() {
         <button type="button" class="btn" onclick="goView('todayPatients')">Refresh list</button>
       </div>
       <p class="muted">${formatDate(d)} · ${pendingList.length} waiting / ongoing</p>
-      <div class="table-wrap">
+      <div class="table-wrap" style="max-height:360px;overflow-y:auto">
         <table class="data-table">
           <thead><tr><th style="width:52px;text-align:center">Done</th><th>Date</th><th>Patient</th><th>Address</th><th>Status</th></tr></thead>
           <tbody>${pendingList.map(r => renderRow(r, false)).join('') || '<tr><td colspan="5">No pending patients for today.</td></tr>'}</tbody>
@@ -391,7 +392,7 @@ function todayPatientsBetaScreen() {
         </div>
         <span class="badge">${doneList.length} done</span>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" style="max-height:260px;overflow-y:auto">
         <table class="data-table">
           <thead><tr><th style="width:52px;text-align:center">Done</th><th>Date</th><th>Patient</th><th>Address</th><th>Status</th></tr></thead>
           <tbody>${doneList.map(r => renderRow(r, true)).join('') || '<tr><td colspan="5">No patients marked done yet.</td></tr>'}</tbody>
