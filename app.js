@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.29';
+const APP_VERSION = '27.0.0-alpha.30';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -533,11 +533,17 @@ function goView(view) {
 
 function appointmentEntries() {
   const appointments = getAppointments();
-  const official = appointments.map(item => ({
-    patient: getPatients().find(patient => patient.id === item.patientId),
-    date: item.appointmentDate,
-    appointment: item
-  })).filter(item => item.patient && item.date && item.appointment.status !== 'Cancelled');
+  const patients = getPatients();
+  const official = appointments.map(item => {
+    const patient = patients.find(p => p.id === item.patientId) ||
+      (item.patientName ? { id: item.patientId || item.id, name: item.patientName, age: '', address: item.clinicLocation || '' } : null);
+    const date = (typeof recordLocalDateKey === 'function' ? recordLocalDateKey(item.appointmentDate) : '') || String(item.appointmentDate || '').slice(0, 10);
+    return {
+      patient,
+      date,
+      appointment: item
+    };
+  }).filter(item => item.patient && item.date && item.appointment.status !== 'Cancelled');
 
   // Backward compatibility: show legacy next-follow-up dates until an official appointment is created.
   const officialPatientIds = new Set(official.map(item => item.patient.id));

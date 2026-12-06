@@ -706,6 +706,8 @@ function normalizeCloudChart(row) {
 }
 
 function normalizeCloudAppointment(row) {
+  const rawDate = row.appointmentDate || row.appointment_date || '';
+  const dateKey = (typeof recordLocalDateKey === 'function' ? recordLocalDateKey(rawDate) : '') || String(rawDate || '').slice(0, 10);
   return {
     id: row.id || row.appointmentId || '',
     patientId: row.patientId || row.patient_id || '',
@@ -715,7 +717,7 @@ function normalizeCloudAppointment(row) {
     bookingSource: row.bookingSource || row.booking_source || 'clinic_portal',
     clinicLocation: row.clinicLocation || row.clinic_location || '',
     service: row.service || '',
-    appointmentDate: row.appointmentDate || row.appointment_date || '',
+    appointmentDate: dateKey,
     appointmentTime: row.appointmentTime || row.appointment_time || '',
     type: row.type || row.service || 'Follow-up Check-up',
     reason: row.reason || '',

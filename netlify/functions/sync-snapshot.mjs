@@ -126,7 +126,7 @@ function appointmentToLocal(row) {
     bookingSource: row.booking_source || 'clinic_portal',
     clinicLocation: row.clinic_location || '',
     service: row.service || '',
-    appointmentDate: row.appointment_date || '',
+    appointmentDate: String(row.appointment_date || '').slice(0, 10),
     appointmentTime: row.appointment_time || '',
     type: row.service || 'Follow-up Check-up',
     reason: row.reason || '',
