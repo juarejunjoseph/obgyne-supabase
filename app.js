@@ -1,4 +1,4 @@
-const APP_VERSION = '27.0.0-alpha.28';
+const APP_VERSION = '27.0.0-alpha.29';
 
 document.addEventListener('submit', function (event) {
   event.preventDefault();
@@ -327,9 +327,10 @@ function todayPatientsBetaScreen() {
   const rows = new Map();
 
   getAppointments().filter(a => recordLocalDateKey(a.appointmentDate) === d && a.status !== 'Cancelled').forEach(a => {
-    const p = ps.find(x => x.id === a.patientId);
+    const p = ps.find(x => x.id === a.patientId) || (a.patientName ? { id: a.patientId || a.id, name: a.patientName, address: a.clinicLocation || '' } : null);
     if (p) {
-      const label = /booked|online|pending/i.test(String(a.status || '')) ? 'Online Booking' : 'Scheduled Today';
+      const isOnline = a.bookingSource === 'website' || /booked|online|pending/i.test(String(a.status || ''));
+      const label = isOnline ? (a.appointmentTime ? `Online Booked (${a.appointmentTime})` : 'Online Booked') : 'Scheduled Today';
       rows.set(p.id, { p, status: label });
     }
   });
@@ -634,7 +635,7 @@ function appointmentCalendarScreen() {
   const byDate = new Map();
   entries.forEach(item => {
     if (!byDate.has(item.date)) byDate.set(item.date, []);
-    byDate.get(item.date).push(item.patient);
+    byDate.get(item.date).push({ ...item.patient, _appointment: item.appointment });
   });
   const todayKey = localDateKey(new Date());
   const cells = [];
@@ -666,7 +667,7 @@ function appointmentCalendarScreen() {
   const monthLabel = monthDate.toLocaleDateString('en-PH', { month:'long', year:'numeric' });
   const selectedPatients = state.selectedAppointmentDate ? (byDate.get(state.selectedAppointmentDate) || []) : [];
   const selectedDateLabel = state.selectedAppointmentDate ? new Date(`${state.selectedAppointmentDate}T00:00:00`).toLocaleDateString('en-PH',{month:'long',day:'numeric',year:'numeric'}) : '';
-  const dayPanel = state.selectedAppointmentDate ? `<aside class="appointment-day-panel"><div class="appointment-day-panel-head"><h3>${esc(selectedDateLabel)}</h3><span>${selectedPatients.length} patient${selectedPatients.length===1?'':'s'}</span></div>${selectedPatients.length ? `<div class="appointment-day-list">${selectedPatients.map(patient=>`<button type="button" class="appointment-day-list-item" onclick="openAppointmentPatient('${attr(patient.id)}')"><b>${esc(patient.name)}</b><small>${esc(patient.id)} · Age ${esc(patient.age || '-')}</small></button>`).join('')}</div>` : '<div class="empty-message">No follow-up patients scheduled for this date.</div>'}</aside>` : '';
+  const dayPanel = state.selectedAppointmentDate ? `<aside class="appointment-day-panel"><div class="appointment-day-panel-head"><h3>${esc(selectedDateLabel)}</h3><span>${selectedPatients.length} patient${selectedPatients.length===1?'':'s'}</span></div>${selectedPatients.length ? `<div class="appointment-day-list">${selectedPatients.map(patient=>{ const ap = patient._appointment || {}; const meta = [patient.id, `Age ${patient.age || '-'}`, ap.status, ap.appointmentTime, ap.clinicLocation].filter(Boolean).join(' · '); return `<button type="button" class="appointment-day-list-item" onclick="openAppointmentPatient('${attr(patient.id)}')"><b>${esc(patient.name)}</b><small>${esc(meta)}</small></button>`; }).join('')}</div>` : '<div class="empty-message">No follow-up patients scheduled for this date.</div>'}</aside>` : '';
   return `<div class="appointment-calendar-screen">
     <div class="appointment-calendar-toolbar">
       <div class="appointment-calendar-nav">

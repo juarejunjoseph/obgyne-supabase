@@ -134,3 +134,14 @@ Do not enable Local Clinic Hub until that service has been implemented.
 - [ ] No Supabase secret/service-role key is committed to GitHub.
 - [ ] RLS remains enabled.
 - [ ] Test data only is used until Supabase Auth/RLS policies are completed.
+
+## 8. Website Booking Integration Migration (`003_online_website_booking.sql`)
+
+To share appointments and clinic announcements with `OB-GYNE-WEBSITE` and the Local Server Control Center:
+
+1. Open Supabase Dashboard → **SQL Editor**.
+2. Run `database/migrations/003_online_website_booking.sql` (non-destructive, idempotent).
+3. Ensure server-side environment variables are set only in server/Netlify settings (never in browser JS):
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+4. Online bookings from the public website are stored directly in `public.appointments` (status `Online Booked`) alongside a linked `public.patients` record and displayed automatically in **Today's Patients** and **Appointments**.

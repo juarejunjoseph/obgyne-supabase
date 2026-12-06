@@ -120,10 +120,15 @@ function appointmentToLocal(row) {
   return {
     id: row.id,
     patientId: row.patient_id,
-    patientName: '',
+    patientName: row.requester_name || '',
+    requesterPhone: row.requester_phone || '',
+    requesterEmail: row.requester_email || '',
+    bookingSource: row.booking_source || 'clinic_portal',
+    clinicLocation: row.clinic_location || '',
+    service: row.service || '',
     appointmentDate: row.appointment_date || '',
     appointmentTime: row.appointment_time || '',
-    type: 'Follow-up Check-up',
+    type: row.service || 'Follow-up Check-up',
     reason: row.reason || '',
     status: row.status || 'Scheduled',
     remarks: row.notes || '',
@@ -506,7 +511,7 @@ export async function handler(event) {
     const patientNameById = new Map(patientRows.map(r => [r.id, r.name || '']));
     charts.forEach(c => { c.patientName = patientNameById.get(c.patientId) || ''; });
     const appointments = appointmentRows.map(appointmentToLocal);
-    appointments.forEach(a => { a.patientName = patientNameById.get(a.patientId) || ''; });
+    appointments.forEach(a => { a.patientName = patientNameById.get(a.patientId) || a.patientName || ''; });
 
     const payload = {
       ok: true,
